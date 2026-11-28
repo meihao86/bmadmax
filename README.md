@@ -19,7 +19,7 @@
 - 执行 `bmad setup`
 - 已有代码的项目，问你要不要运行 `bmad-project-context` 建立项目规则（空项目跳过）
 
-`bmad-max-kanban` 只读，不改任何工单。`kanban.md` 里「我的备注」下面是你的手写区，每次刷新都原样保留。`kanban.md` 会被写进本地的 `.git/info/exclude`（不改受版本管理的 `.gitignore`），所以手写内容不受 git 版本管理，重要的内容请另外保存。
+`bmad-max-kanban` 只读，不改任何工单。看板「资料索引」会列出项目记忆；用 Claude Code 时，也列出它在本机的自动记忆（`~/.claude/projects/…/memory/`）。其他 agent 的私有记忆没法按项目读取，所以不列，项目相关的事请说「记住：……」写进项目记忆。项目记忆在产出目录里：项目的 `.gitignore` 忽略了产出目录时，它也不进 git，只在本机共用。`kanban.md` 里「我的备注」下面是你的手写区，每次刷新都原样保留。`kanban.md` 会被写进本地的 `.git/info/exclude`（不改受版本管理的 `.gitignore`），所以手写内容不受 git 版本管理，重要的内容请另外保存。
 
 发版分两部分：看板「六、待发布」列出上次发版（上一个版本 tag）以来可发布的改动，这份清单就是下个版本 changelog 的草稿；要发版时运行 `/bmad-max-release`，确认后才写入 `CHANGELOG.md`、改版本号、提交并打 tag。平时不改 `CHANGELOG.md`，这样工作区不会留下未提交的改动，也就不会挡住下一次 `bmad-build`（它要求工作区干净才开始）。
 
@@ -57,7 +57,8 @@ npx skills add meihao86/bmadmax/skills/bmad-max/bmad-max-install --list
 | 专项 / 复盘 / 暂缓 / 待办池 | 对应 BMad 的 initiative / retrospective / deferred / backlog |
 | 记暂缓：…… | 追加到当前专项的 `deferred-work.md` |
 | 记待办：…… | 交给 Sofia（bmad-agent-po）写成 `backlog/` 里的一张工单 |
-| 看待办 / 看板 | 运行 `bmad-max-kanban`，暂缓和待办都会出现在 `kanban.md` 里 |
+| 记住：…… | 追加到项目记忆 `_bmad-output/.memlog.md`（BMad 的只追加日志格式），Claude Code、Codex、OpenCode、Antigravity 都能读写 |
+| 看待办 / 看板 | 运行 `bmad-max-kanban`，暂缓、待办和项目记忆都会出现在 `kanban.md` 里 |
 
 ## 开发
 

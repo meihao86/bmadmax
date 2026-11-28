@@ -406,3 +406,45 @@ def test_unreleased_outside_git(tmp_path, monkeypatch):
     d = tmp_path / "plain"
     d.mkdir()
     assert "error" in kanban.unreleased(d, d / "_bmad-output")
+
+
+# ---------- 项目记忆与 Claude Code 本机记忆 ----------
+
+def test_project_memory_lists_entries(tmp_path):
+    out = tmp_path / "_bmad-output"
+    out.mkdir()
+    assert kanban.project_memory(tmp_path, out) is None
+    (out / ".memlog.md").write_text(
+        "---\ntopic: 项目记忆\n---\n\n- (decision by user) 先做网页端\n- (question) 要不要发票？\n- 无标签条目\n",
+        encoding="utf-8")
+    pm = kanban.project_memory(tmp_path, out)
+    assert pm["file"] == "_bmad-output/.memlog.md" and pm["count"] == 3
+    assert [(e["kind"], e["text"], e["line"]) for e in pm["entries"]] == [
+        ("decision", "先做网页端", 5), ("question", "要不要发票？", 6), ("", "无标签条目", 7)]
+
+
+def test_claude_memory_found_by_encoded_path(tmp_path, monkeypatch):
+    cfg = tmp_path / "cfg"
+    proj = tmp_path / "my.proj"
+    proj.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(cfg))
+    assert kanban.claude_memory(proj) is None
+    d = cfg / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(proj)) / "memory"
+    d.mkdir(parents=True)
+    (d / "MEMORY.md").write_text("- [a](a.md)\n", encoding="utf-8")
+    (d / "a.md").write_text("---\nname: restore-plan\ndescription: 恢复方案\nmetadata:\n  type: project\n---\nbody\n",
+                            encoding="utf-8")
+    cm = kanban.claude_memory(proj)
+    assert cm["dir"] == str(d)
+    assert [(i["name"], i["description"], i["type"]) for i in cm["items"]] == [("restore-plan", "恢复方案", "project")]
+
+
+def test_claude_memory_shared_by_repo_subdirectory(tmp_path, monkeypatch):
+    cfg = tmp_path / "cfg"
+    repo = git_repo(tmp_path / "repo")
+    sub = repo / "app"
+    sub.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(cfg))
+    d = cfg / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(repo.resolve())) / "memory"
+    d.mkdir(parents=True)
+    assert kanban.claude_memory(sub)["dir"] == str(d)

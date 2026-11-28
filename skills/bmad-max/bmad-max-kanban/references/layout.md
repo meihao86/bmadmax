@@ -83,6 +83,14 @@
 ### 讨论组记忆
 - installed（默认讨论组）· 23 条 · 2026-11-26 · [查看](_bmad-output/party-mode/memories/installed/.memlog.md)
 
+### 项目记忆
+- decision：先做网页端，App 延后 · [.memlog.md:5](_bmad-output/.memlog.md#L5)
+- constraint：生产库只读，迁移走工单 · [.memlog.md:6](_bmad-output/.memlog.md#L6)
+
+### Claude Code 本机记忆
+只在本机、只有 Claude Code 读取 · [文件夹](file:///home/me/.claude/projects/-home-me-app/memory/)
+- restore-plan（project）· bmadplus 恢复方案在等试点项目 · 2026-11-28 · [查看](file:///home/me/.claude/projects/-home-me-app/memory/restore-plan.md)
+
 ## 六、待发布
 
 上次发版：v1.2.0 · 建议下个版本：v2.0.0（有破坏性变更）· 发版运行 `/bmad-max-release`
@@ -110,6 +118,7 @@
 |---|---|
 | 【工单】 | `notes`（initiative / epic / story / bug / spike 的 Notes 段） |
 | 【memlog】 | `memlog` |
+| 【项目记忆】 | `index.project_memory` 里仍开着的 `question`、`assumption` |
 | 【评审】 | `plan_reviews` |
 | 【plan】 | `plan_open_questions`、`plan_deferred` |
 | 【PRD】 | `prd` |
@@ -129,6 +138,8 @@
 - 这一部分给人翻阅用：每条只写标题、链接和一两个关键信息（状态、日期、工单号），不摘录内容。
 - 每个小节按更新日期倒序；超过 10 条时只列最近 10 条，末尾写「另有 N 份」并链接到所在文件夹。
 - 实现笔记只列有内容的 plan；已完成的工单也列，方便日后回查。
+- 项目记忆：按 `entries` 倒序列出（最新在前），超过 20 条只列最近 20 条，末尾写「另有 N 条」。被后面条目推翻的不列；仍开着的 `question`、`assumption` 放进第二部分「待澄清」（来源标签【项目记忆】），这里不重复。
+- Claude Code 本机记忆：`index.claude_memory` 为 null 时省略这一小节。链接用 `file://` 加绝对路径（记忆文件不在项目里）。
 
 ## 待发布的写法
 
@@ -143,7 +154,7 @@
 
 - 阻塞、待验收、进行中、待开工：对应 `counts` 里的 `blocked`、`to_accept`、`in_progress`、`ready_to_start`。
 - 待细化：`ready_to_refine` + `unrefined_epics`。
-- 待澄清：经你判断后仍然开着的 Open question、Assumption、Unknown、Parked、Source conflict、memlog 的 question / assumption、plan 的 `Decision` 评审项和 Open Questions、PRD 和复盘的 Open questions。
+- 待澄清：经你判断后仍然开着的 Open question、Assumption、Unknown、Parked、Source conflict、memlog 和项目记忆的 question / assumption、plan 的 `Decision` 评审项和 Open Questions、PRD 和复盘的 Open questions。
 - 暂缓：去重后的 deferred-work、plan deferred、架构 Deferred、PRD 推迟项、走查遗留、复盘里 defer 的发现。
 - 未修的 `Patch` 评审项不单独计数。
 - 复盘遗留：没落实的复盘行动项、会议笔记里的阻塞和行动项、postmortem 行动项。

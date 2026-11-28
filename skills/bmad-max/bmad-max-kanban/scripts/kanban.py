@@ -512,6 +512,55 @@ def party_memories(root: Path, out_dir: Path) -> list[dict]:
     return out
 
 
+def project_memory(root: Path, out_dir: Path) -> dict | None:
+    """「记住：……」写入的项目记忆 {output_folder}/.memlog.md：各 agent 共用，列出全部条目。"""
+    p = out_dir / ".memlog.md"
+    if not p.is_file():
+        return None
+    entries = []
+    for i, ln in enumerate(read(p).splitlines(), 1):
+        if not ln.startswith("- "):
+            continue
+        m = re.match(r"^-\s+\(([^)]*)\)\s*(.*)$", ln)
+        kind = m.group(1).split(" by ")[0].strip() if m else ""
+        entries.append({"kind": kind, "text": m.group(2) if m else ln[2:].strip(), "line": i})
+    return {"file": rel(root, p), "updated": mtime_date(p), "count": len(entries), "entries": entries}
+
+
+def claude_memory(root: Path) -> dict | None:
+    """Claude Code 的本机自动记忆：~/.claude/projects/<编码路径>/memory/，只列标题和链接。
+
+    编码规则（路径里非字母数字字符换成 -）不是公开接口；按 git 仓库根、主工作树、项目根依次找。
+    """
+    base = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "projects"
+    cands = []
+    top = run(["git", "-C", str(root), "rev-parse", "--show-toplevel", "--git-common-dir"])
+    if top is not None and top.returncode == 0:
+        lines = top.stdout.splitlines()
+        if lines:
+            cands.append(Path(lines[0]))
+        if len(lines) > 1:
+            common = Path(lines[1]) if Path(lines[1]).is_absolute() else root / lines[1]
+            cands.append(common.resolve().parent)
+    cands.append(root)
+    for c in dict.fromkeys(cands):
+        d = base / re.sub(r"[^A-Za-z0-9]", "-", str(c)) / "memory"
+        if not d.is_dir():
+            continue
+        items = []
+        for f in sorted(d.glob("*.md")):
+            if f.name == "MEMORY.md":
+                continue
+            fm, _ = split_frontmatter(read(f))
+            meta = fm.get("metadata") if isinstance(fm.get("metadata"), dict) else {}
+            items.append({"name": str(fm.get("name") or f.stem), "description": str(fm.get("description", "")),
+                          "type": str(meta.get("type") or fm.get("type", "")), "updated": mtime_date(f),
+                          "file": str(f)})
+        items.sort(key=lambda x: x["updated"], reverse=True)
+        return {"dir": str(d), "items": items}
+    return None
+
+
 def parse_commit(subject: str, body: str = "") -> dict:
     """按 Conventional Commits 解析提交，返回 {type, scope, breaking, description, category, reverts}。"""
     subject = subject.strip()
@@ -759,7 +808,8 @@ def cmd_scan(args) -> None:
         "initiatives": [],
         "unassigned": None,
         "pitfalls": pitfalls(root),
-        "index": {"adrs": find_adrs(root), "party_memories": []},
+        "index": {"adrs": find_adrs(root), "party_memories": [], "project_memory": None,
+                  "claude_memory": claude_memory(root)},
         "unreleased": None,
         "warnings": [],
     }
@@ -772,6 +822,7 @@ def cmd_scan(args) -> None:
         return
 
     result["index"]["party_memories"] = party_memories(root, out_dir)
+    result["index"]["project_memory"] = project_memory(root, out_dir)
     inits = sorted(d for d in out_dir.iterdir() if d.is_dir() and d.name.startswith("initiative-"))
     if args.initiative:
         want = args.initiative if args.initiative.startswith("initiative-") else f"initiative-{args.initiative}"
@@ -800,7 +851,8 @@ def cmd_scan(args) -> None:
 
     if not args.initiative:
         loose = [p for p in out_dir.rglob("*.md")
-                 if not p.relative_to(out_dir).parts[0].startswith("initiative-") and p.name != "kanban.md"]
+                 if not p.relative_to(out_dir).parts[0].startswith("initiative-")
+                 and p.name != "kanban.md" and p != out_dir / ".memlog.md"]  # 项目记忆单独进资料索引
         backlog = out_dir / "backlog"
         b = scan_board(root, backlog) if backlog.is_dir() else None
         result["unassigned"] = {"backlog": b, "items": collect(root, loose)}
