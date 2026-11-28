@@ -23,7 +23,9 @@ description: 汇总 BMad 项目的进度、待澄清、注意事项、暂缓事�
 uv run "{skill-root}/scripts/kanban.py" scan
 ```
 
-用户给了 initiative 名称时加 `--initiative <名称>`（可省略 `initiative-` 前缀），这时只扫这一个，不含「未归属」，也不计算待发布和流程外改动。
+用户给了 initiative 名称时加 `--initiative <名称>`（可省略 `initiative-` 前缀），这时只扫这一个，不含「未归属」，也不计算待发布和流程外改动。**单专项的结果只在对话里显示，不写 `kanban.md`**（`kanban.md` 永远是全项目的看板）：按第 2、3 步整理后直接回复给用户，跳过第 4 步。
+
+记下输出里的 `snapshot`，第 4 步写入时要用。
 
 - 输出报错 `没有 _bmad/` 时：告诉用户先运行 `bmad setup`，停下。
 - 其他非零退出：原样转述错误，停下。
@@ -35,6 +37,7 @@ uv run "{skill-root}/scripts/kanban.py" scan
 - **memlog 的开闭**：`.memlog.md` 没有状态字段，后面的条目推翻前面的。对每条 `question` / `assumption`，读该 memlog 里它后面的条目（必要时读文件），已被回答、确认或推翻的不算待澄清。拿不准就保留并标「待确认」。
 - **重复项**：code review 的 defer 会同时出现在 plan 和 `deferred-work.md` 里；走查日志里同一发现可能有多条记录，以最后一条为准。合并成一条，保留最权威的来源。
 - **复盘行动项是否落实**：只有当后续 plan、工单或下一次复盘里有明确证据时才算落实；否则列为遗留。
+- **走查发现的开闭**：`walkthrough` 按 `entry` 分组，最后一条 `closed` 为 true 的发现已经处理完，不列。
 - **段落摘录**（PRD、架构、会议笔记、复盘）：从 `text` 里提炼成一条一条的待办，不要整段照抄；`truncated: true` 时读原文件对应位置补全。
 
 ## 3. 排版
@@ -43,19 +46,21 @@ uv run "{skill-root}/scripts/kanban.py" scan
 
 ## 4. 写入
 
-把正文通过 stdin 交给脚本：
+把正文通过 stdin 交给脚本，`--snapshot` 填第 1 步扫描输出的 `snapshot`：
 
 ```bash
-uv run "{skill-root}/scripts/kanban.py" write --block - <<'KANBAN'
+uv run "{skill-root}/scripts/kanban.py" write --snapshot <snapshot> --block - <<'KANBAN'
 （看板正文）
 KANBAN
 ```
 
 - 文件不存在时会新建，带标题和「我的备注」手写区。
 - 退出码 1：什么都没改。正文为空或含 AUTO 标记时，修正正文后重试一次；其他错误原样转述，停下。不要改为直接编辑 `kanban.md`。
+- 退出码 4（扫描之后项目有了变化）：什么都没改。从第 1 步重新扫描、整理后再写一次；再失败就停下说明。不要拿旧正文去写。
+- 退出码 5（git 不忽略 `kanban.md`：项目的 `.gitignore` 明确写了不忽略它，或上级目录的 `.gitignore` 取消了忽略）：看板没写。写入会让工作区出现未提交的改动，挡住下一次 `bmad-build`。告诉用户检查忽略规则；无人值守时只在汇报里说明。
 - 退出码 3（`kanban.md` 已被 git 跟踪）：什么都没改。写入会让工作区出现未提交的改动，挡住下一次 `bmad-build`。告诉用户运行 `git rm --cached kanban.md` 并提交后再刷新；不要替用户执行，无人值守时只在汇报里说明。
 - 退出码 2（`kanban.md` 已存在，但在代码块外找不到唯一一对 AUTO 标记）：什么都没改。有人在场时，问用户是在文件末尾追加一对新标记，还是由用户自己先整理文件，得到答复前不要再写；无人值守时只在汇报里说明。
-- 输出 JSON 的 `gitignore`：`added` 表示已把 `kanban.md` 加进本地的 `.git/info/exclude`；`unignored` 表示用户在 `.gitignore` 里明确写了不忽略它，没有改动；`failed` 表示加了规则但 git 仍不忽略它，请用户检查忽略规则。这三种情况都在汇报中说明。
+- 输出 JSON 的 `gitignore`：`added` 表示已把 `kanban.md` 加进本地的 `.git/info/exclude`，在汇报中说明；`present` 表示原本就被忽略。
 
 ## 汇报
 

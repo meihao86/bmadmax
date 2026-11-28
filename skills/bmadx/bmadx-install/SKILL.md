@@ -176,7 +176,7 @@ bmad setup 完成后，按项目情况决定是否运行 `bmad-project-context`�
 - bmad-project-context：已运行、用户拒绝、空项目未运行，还是无人值守未运行
 
 提醒用户：
-- `bmad-build` 的 oneshot 路线（小改动）不派实现子代理，不受 4.1 的模型设置影响。
+- `bmad-build` 的 oneshot 路线（小改动）不派实现子代理，不受 4.1 的模型设置影响；它的模板在完成钩子前写着「停下等用户」，AI 可能不会自动刷新看板，oneshot 之后看板没变时手动运行 `/bmadx-kanban`。
 - `bmad-build` 和 `bmad-retrospective` 跑完会自动刷新看板；Sofia 把工单标为 done 后，或跑完 code review、批量跑完 `bmad-build-auto` 后，如需更新看板，手动运行 `/bmadx-kanban`。
 - 看板「六、待发布」是下个版本 changelog 的草稿；要发版时运行 `/bmadx-release`。
 - 没有做 `git commit`。

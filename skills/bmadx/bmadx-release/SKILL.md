@@ -30,7 +30,7 @@ uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" scan
 读输出里的 `unreleased`（字段含义见 bmadx-kanban 的 `references/sources.md` 第六部分）：
 
 - 有 `error`：原样转述，停下。`warnings` 不为空时告诉用户。
-- `count` 为 0 且 `breaking` 为空：再看 CHANGELOG.md 的 `## [Unreleased]` 段落有没有用户手写的内容。有就继续，这一版只发手写内容；也没有就告诉用户上次发版以来没有可发布的改动，停下。
+- `count` 为 0 且 `breaking` 为空：再看 `merge_changes` 和 CHANGELOG.md 的 `## [Unreleased]` 段落有没有用户手写的内容。有任何一样就继续（这时 `suggested_version` 为空，请用户定版本号）；都没有才告诉用户上次发版以来没有可发布的改动，停下。
 - `first_release` 为 true：这是首次发版，范围是整个提交历史。条目很多时，问用户是全部列出，还是从某个提交开始算，或者只写一条「首个版本」。
 - `untracked_plans` 不为空：产出目录不受版本管理，plan 没法和提交对应，条目都按提交列出。起草时可以参考这些 plan 的标题和 Intent，把提交说明改写得更清楚，但每条仍以提交为准。
 - `merge_changes` 不为空：这些合并提交在合并时另外改了代码，普通提交里没有。逐个告诉用户，问要不要写进 changelog。
@@ -81,7 +81,7 @@ uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" scan
 
 - 标题里的版本号不带 `v`；日期用今天。
 - 分类顺序：破坏性变更、新增、变更、修复、移除、安全；空的分类不写；`other` 不写。`breaking` 里的条目写进「破坏性变更」，同时不再在原分类里重复。
-- 每条写成给用户看的一句话：plan 读它的 Intent（Problem / Approach）改写，附「工单 <编号>」（下次扫描靠这个写法认出已发布的工单，不要改成别的说法）；提交用它 Conventional Commits 前缀后面的描述。同一件事的 plan 和提交合成一条。
+- 每条写成给用户看的一句话：plan 读它的 Intent（Problem / Approach）改写，附「工单 <ref>」（`ref` 是工单的全局编号，如 `1.2`；下次扫描靠这个写法认出已发布的工单，不要改成别的说法，也不要用 plan 里的局部编号 `ticket`，它在不同 epic 之间会重复）；提交用它 Conventional Commits 前缀后面的描述。同一件事的 plan 和提交合成一条。
 - 带 `shipped_earlier` 的 plan：在条目末尾注明「（已随 <上一个 tag> 发布，本次补记）」。带 `rework` 的：注明是对已发布功能的修改。带 `unaccepted` 的破坏性变更：注明「工单尚未验收」。
 - CHANGELOG.md 有 `## [Unreleased]` 段落、里面有用户手写的内容时，把这些内容并入新版本段落，`## [Unreleased]` 保留为空标题。
 

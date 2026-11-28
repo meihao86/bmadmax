@@ -6,7 +6,7 @@
 
 - 每条一行：`- [ref] 标题 · 关键信息 · [来源](文件路径#L行号)`。来源链接用相对项目根目录的路径。
 - 某一节或其中某个小节（如「阻塞」）没有内容，就省略它，不写「无」。全部为空时只写概览和一句「暂无待办」。
-- 多个 initiative 时，第一到第四部分都按 initiative 分小节（`### initiative-xxx`），顺序与概览表一致；`done` 或 `dropped` 的 initiative 只在概览里占一行，不展开。概览里，子 initiative 缩进列在父 initiative 下面，按 `tickets.py` 给出的构建顺序排列。
+- 多个 initiative 时，第一到第四部分都按 initiative 分小节（`### initiative-xxx`），顺序与概览表一致；`done` 或 `dropped` 的 initiative 在第一、二部分不展开，但第三部分的暂缓和第四部分的复盘遗留照样列出（专项结束不等于遗留落实了）。概览里，子 initiative 缩进列在父 initiative 下面，按 `tickets.py` 给出的构建顺序排列。
 - 概览里进度类各格的写法：`board.error` 或 `parent: true` 的 initiative 写 `–`，`error` 的原因写进扫描提示；有 `approximate` 时数字照填，在 initiative 名后加「（近似）」。
 - 第五、六部分不计入概览表。
 - 未修的 `Patch` 评审项缩进列在对应工单下面（通常在「已构建待验收」里），提醒验收前处理。
@@ -41,6 +41,9 @@
 ### 待细化
 - [1.4] Rounding bug（bug）
 - epic-cart 尚未细化 · 找 Sofia 说 "refine the cart epic"
+
+### 独立构建（不挂工单）
+- Fix login redirect · in-progress · [plan](…/plan-fix-login.md)
 
 ### 最近完成
 - [1.5] Old done one
@@ -78,6 +81,12 @@
 
 ### 决策记录
 - [选用 Postgres](…/decision-db.md) · final · 2026-11-21
+
+### 架构文档
+- [结账架构](…/architecture-checkout/architecture-checkout.md) · draft · 2026-11-20
+
+### UX 文档
+- [商城体验](…/ux-shop/ux-shop.md) · [DESIGN.md](…/ux-shop/DESIGN.md) · [EXPERIENCE.md](…/ux-shop/EXPERIENCE.md) · 2026-11-22
 
 ### 研究文档
 - [支付渠道调研](…/research-payments/research-payments.md) · 2026-11-18
@@ -131,12 +140,18 @@
 | 【评审】 | `plan_reviews` |
 | 【plan】 | `plan_open_questions`、`plan_deferred` |
 | 【评审未定】 | `plan_unsettled` |
-| 【PRD】 | `prd` |
+| 【PRD】 | `prd` 里 `template` 为 prd、prd-light 的 |
+| 【规划】 | `prd` 里其余的规划文档（srs、agent-spec、charter） |
+| 【研究】 | `research` 的 `open_questions` |
+| 【UX】 | `ux` 的 `open_questions` |
+| 【安全评审】 | `security_reviews`（Risk decisions、Remediation plan、Open questions） |
 | 【架构】 | `architecture_deferred` |
+| 【建议复审】 | `plan_followups`（构建建议再审一轮的 plan） |
 | 【暂缓记录】 | `deferred_work`（`deferred-work.md`） |
 | 【走查】 | `walkthrough` |
 | 【复盘】 | `epic_retrospectives`（含 `deferred_findings`、复盘的 Open questions） |
 | 【站会】【复盘会】【迭代评审】【需求研讨】 | `meetings`，分别对应 standup、retrospective、sprint-review、discovery-workshop 笔记 |
+| 【会议】 | `meetings` 里其余的导入笔记：meeting、thread、one-on-one、document、voice-memo |
 | 【事故复盘】 | `postmortems` |
 | 【pitfall】 | `pitfalls` |
 
@@ -151,6 +166,7 @@
 - AI 代做的决定：`index.project_memory` 里 `kind` 为 `decision`、`by` 为 `ai` 的条目，倒序全部列出，不受下面 20 条的限制；它们不再在「项目记忆」里重复。`by` 为 `ai` 的 `question` 放进第二部分「待澄清」。
 - 实现笔记：每份 plan 下缩进列出 `text` 里写明的决定（「决定」「decided」「chose」之类，或明显是在几个做法里选了一个的条目），每份最多 3 条；只改了哪些文件、没有取舍的条目不列。
 - 项目记忆：按 `entries` 倒序列出（最新在前），超过 20 条只列最近 20 条，末尾写「另有 N 条」。被后面条目推翻的不列；仍开着的 `question`、`assumption` 放进第二部分「待澄清」（来源标签【项目记忆】），这里不重复。
+- 架构文档、UX 文档：`items.architecture`、`items.ux` 的主文档，UX 一行里附上 DESIGN.md、EXPERIENCE.md 的链接。
 - Claude Code 本机记忆：`index.claude_memory` 为 null 时省略这一小节。链接用 `file://` 加绝对路径（记忆文件不在项目里）。
 
 ## 待发布的写法
@@ -163,8 +179,15 @@
 - 有 `untracked_plans` 时，提交条目可以参考对应 plan 的标题写得更清楚；在扫描提示里说明产出目录不受版本管理。
 - 有 `merge_changes` 时，在本部分末尾列出「合并时另外改动」的提交和文件，提醒发版前核对。
 - 有 `skipped` 时整部分只写这一句。
-- `count` 为 0 且 `breaking` 为空时，整部分只写一句「上次发版以来没有可发布的改动」。
+- `count` 为 0、`breaking` 为空、也没有 `merge_changes` 时，整部分只写一句「上次发版以来没有可发布的改动」。只有 `merge_changes` 时不要这样写，列出它们并提醒核对。
 - 有 `error` 时整部分只写一句原因，并写进扫描提示。
+
+## 其他写法
+
+- 独立构建：`items.standalone_plans`（不挂工单、还没 built 的 plan）放在第一部分「独立构建（不挂工单）」小节，写标题、状态和 plan 链接；`blocked` 的写上 `blocked_reason`。不计入概览的工单数字。
+- 走查：`walkthrough` 按 `entry`（每条发现）分组，以最后一条为准；最后一条 `closed` 为 true（fixed、accepted as-is 等）的发现不列。
+- 外部看板：`board.mirror` 写进扫描提示；有 `approximate` 时同样写进扫描提示，父专项也一样。
+- 读不到的文件：`items.unreadable` 写进扫描提示，说明这些文件里的待办没扫到，看板不完整。
 
 ## 流程外改动的写法
 
@@ -179,4 +202,5 @@
 - 待澄清：经你判断后仍然开着的 Open question、Assumption、Unknown、Parked、Source conflict、memlog 和项目记忆的 question / assumption、plan 的 `Decision` 评审项、Open Questions 和评审未定项、PRD 和复盘的 Open questions。
 - 暂缓：去重后的 deferred-work、plan deferred、架构 Deferred、PRD 推迟项、走查遗留、复盘里 defer 的发现。
 - 未修的 `Patch` 评审项不单独计数。
-- 复盘遗留：没落实的复盘行动项、会议笔记里的阻塞和行动项、postmortem 行动项。
+- 复盘遗留：没落实的复盘行动项（含上一轮复盘 `Previous-retro follow-through` 里记为没落实的）、会议笔记里的阻塞、行动项和承诺、postmortem 行动项、安全评审的整改计划。
+- 待澄清另外包括：研究、UX、安全评审、规划文档里仍开着的 Open questions，以及【建议复审】的 plan。

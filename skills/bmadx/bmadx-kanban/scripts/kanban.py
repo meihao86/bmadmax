@@ -66,13 +66,27 @@ CATEGORIES = ("added", "changed", "fixed", "removed", "security", "other")
 
 # 由文档 frontmatter 的 template 字段决定摘哪几段（bmad-ingest 会议笔记与方法模块文档模板）
 TEMPLATE_SECTIONS = {
+    # bmad-ingest 的会议与导入笔记（method 和 core-tools 的模板）
     "standup": ("meeting", ["Blockers", "After the standup"]),
-    "retrospective": ("meeting", ["Actions agreed", "Discussed, not agreed"]),
+    "retrospective": ("meeting", ["Actions agreed", "Discussed, not agreed", "Last retro's actions"]),
     "sprint-review": ("meeting", ["New requests", "Outcome"]),
     "discovery-workshop": ("meeting", ["Open questions", "Risks and concerns"]),
+    "meeting": ("meeting", ["Decisions", "Action items", "Open questions"]),
+    "thread": ("meeting", ["Decisions", "Commitments"]),
+    "one-on-one": ("meeting", ["Commitments", "Follow-ups from last time"]),
+    "document": ("meeting", ["Asks and obligations"]),
+    "voice-memo": ("meeting", ["To-dos", "Questions"]),
+    # bmad-facilitate 的文档模板
     "postmortem": ("postmortem", ["Action items"]),
+    "security-review": ("security", ["Risk decisions", "Remediation plan", "Open questions"]),
+    # bmad-agent-pm 的规划文档
     "prd": ("prd", ["Non-goals", "MVP scope", "Decisions", "Open questions"]),
+    "prd-light": ("prd", ["Non-goals", "Open questions"]),
+    "srs": ("prd", ["Open questions"]),
+    "agent-spec": ("prd", ["Open questions"]),
+    "charter": ("prd", ["Risks and issues"]),
 }
+BUCKETS = {"meeting": "meetings", "postmortem": "postmortems", "prd": "prd", "security": "security_reviews"}
 
 
 def fail(msg: str, code: int = 1) -> None:
@@ -295,8 +309,11 @@ def board(nxt: dict, st: dict, plans: dict) -> dict:
     if "error" in st:
         return {"error": st["error"]}
     if "initiatives" in st:  # 父 initiative：下面挂子 initiative，没有自己的工单
-        return {"parent": True, "initiatives": st.get("initiatives"),
-                "ready": nxt.get("ready", []) if "error" not in nxt else []}
+        out = {"parent": True, "initiatives": st.get("initiatives"),
+               "ready": nxt.get("ready", []) if "error" not in nxt else []}
+        if "error" in nxt:
+            out["approximate"] = nxt["error"]
+        return out
     rows = st.get("tickets", [])
 
     def s(r: dict) -> dict:
@@ -331,8 +348,10 @@ def board(nxt: dict, st: dict, plans: dict) -> dict:
     if drift:
         issues["drift"] = drift
     done_plans = sorted(plans[plan_key(r)]["path"] for r in done if plan_key(r) in plans)
+    # plan 路径 -> 工单的全局编号（如 1.2），changelog 用它，不同 epic 的同号工单不会混
+    plan_refs = {plans[plan_key(r)]["path"]: r["ref"] for r in rows if plan_key(r) in plans and r.get("ref")}
     out = {"columns": cols, "counts": counts, "issues": issues, "store": st.get("store", "repo"),
-           "done_plans": done_plans}
+           "done_plans": done_plans, "plan_refs": plan_refs}
     if approx:
         out["approximate"] = nxt["error"]
     return out
@@ -357,15 +376,23 @@ def collect(root: Path, files: list[Path]) -> dict:
     out = {k: [] for k in ("notes", "memlog", "plan_reviews", "plan_open_questions", "plan_deferred",
                            "deferred_work", "architecture_deferred", "prd", "walkthrough",
                            "epic_retrospectives", "meetings", "postmortems", "decision_records",
-                           "research", "plan_notes", "plan_unsettled")}
+                           "research", "plan_notes", "plan_unsettled", "architecture", "ux",
+                           "standalone_plans", "plan_followups", "security_reviews", "unreadable")}
     for p in sorted(files):
         if skipped(root, p):
             continue
         try:
             text = read(p)
-        except OSError:
+        except (OSError, UnicodeDecodeError) as e:  # 读不到的文件要报出来，不能当成没有内容
+            try:
+                where = p.relative_to(root).as_posix()  # 报链接本身的路径，不解析到链接目标
+            except ValueError:
+                where = rel(root, p)
+            out["unreadable"].append({"file": where, "error": type(e).__name__})
             continue
         lines = text.splitlines()
+        # 注释换成同样行数的空行，行号不变；评审项、分诊记录只看注释外的内容
+        masked = COMMENT_RE.sub(lambda m: "\n" * m.group().count("\n"), text).splitlines()
         fm, body = split_frontmatter(text)
         f = rel(root, p)
         name = p.name
@@ -375,7 +402,8 @@ def collect(root: Path, files: list[Path]) -> dict:
             continue
 
         if name.endswith(".memlog.md"):
-            if p.parent.name.startswith("research-"):  # 研究过程的问题由研究报告回答，不算待办
+            if p.parent.name.startswith("research-") or (p.parent / "brief.md").is_file():
+                # 研究过程的问题由研究报告回答，不算待办
                 continue
             for i, ln in enumerate(lines, 1):
                 m = MEMLOG_RE.match(ln)
@@ -400,18 +428,10 @@ def collect(root: Path, files: list[Path]) -> dict:
             status = fm.get("status", "")
             fenced = fenced_lines(lines)
             for sec in sections(lines, ["Code Review"], body):
-                in_comment = False
                 for k in range(sec["start"], sec["end"]):
-                    ln = lines[k]
-                    if "<!--" in ln:
-                        in_comment = "-->" not in ln.split("<!--", 1)[1]
-                        continue
-                    if in_comment:
-                        in_comment = "-->" not in ln
-                        continue
-                    m = REVIEW_OPEN_RE.match(ln)
+                    m = REVIEW_OPEN_RE.match(masked[k]) if k < len(masked) else None
                     if m and k not in fenced:
-                        out["plan_reviews"].append({"kind": m.group(1), "text": m.group(2), "file": f,
+                        out["plan_reviews"].append({"kind": m.group(1), "text": m.group(2).strip(), "file": f,
                                                     "line": k + 1, "plan_status": status})
             for sec in sections(lines, ["Open Questions"], body):
                 out["plan_open_questions"].append({**_public(sec), "file": f})
@@ -427,15 +447,26 @@ def collect(root: Path, files: list[Path]) -> dict:
             # 评审分诊记录里没定论的发现（maybe-false）：每行写着要查什么才能下结论
             for sec in sections(lines, ["Review Triage Log"], body):
                 for k in range(sec["start"], sec["end"]):
-                    ln = lines[k].strip()
+                    if k in fenced or k >= len(masked):
+                        continue
+                    ln = masked[k].strip()
                     if re.match(r"^([-*|]|\d+\.)\s*", ln) and "maybe-false" in ln \
                             and not re.search(r"maybe-false\s*[:=]\s*\d|\d+\s*maybe-false", ln):
                         out["plan_unsettled"].append({"text": ln, "file": f, "line": k + 1,
                                                       "ticket": str(fm.get("ticket", "")), "plan_status": status})
+            if fm.get("followup_review_recommended") is True:
+                out["plan_followups"].append({"title": fm.get("title", ""), "ticket": str(fm.get("ticket", "")),
+                                              "status": status, "file": f})
+            if not str(fm.get("ticket", "")).strip() and status not in ("built", "done", "dropped"):
+                # 不挂工单的 build 不在工单树里，进度要单独列
+                out["standalone_plans"].append({"title": fm.get("title", "") or p.stem, "status": status,
+                                                "blocked_reason": fm.get("blocked_reason", ""),
+                                                "updated": mtime_date(p), "file": f})
             continue
 
         if name.endswith("-retrospective.md") and p.parent.name.startswith("epic-"):
-            secs = [_public(s) for s in sections(lines, ["Action items", "Acceptance verdict", "Open questions"], body)]
+            secs = [_public(s) for s in sections(lines, ["Action items", "Acceptance verdict", "Open questions",
+                                                          "Previous-retro follow-through"], body)]
             deferred = []
             for sec in sections(lines, ["Findings"], body):
                 for k in range(sec["start"], sec["end"]):
@@ -453,8 +484,9 @@ def collect(root: Path, files: list[Path]) -> dict:
                 if h and h.group(1) == "##":
                     entry = h.group(2)
                 s = ln.strip()
-                if s.startswith("- Open:") or (s.startswith("- Result:") and re.search(r"\b(deferred|open)\b", s, re.IGNORECASE)):
-                    out["walkthrough"].append({"entry": entry, "text": s[2:], "file": f, "line": i})
+                if s.startswith(("- Open:", "- Result:")):  # 关闭的处理结果也交出去，按每条发现的最后一条判断
+                    closed = s.startswith("- Result:") and not re.search(r"\b(deferred|open)\b", s, re.IGNORECASE)
+                    out["walkthrough"].append({"entry": entry, "text": s[2:], "closed": closed, "file": f, "line": i})
             continue
 
         ftype = str(fm.get("type", "")).lower()
@@ -469,14 +501,34 @@ def collect(root: Path, files: list[Path]) -> dict:
             continue
 
         folder = p.parent.name
-        if (folder.startswith("research-") and name == f"{folder}.md") or \
+        main = name == f"{folder}.md"  # BMad 的运行文件夹：主文件和文件夹同名
+        if (folder.startswith("research-") and main) or (main and (p.parent / "brief.md").is_file()) or \
                 (name.startswith("research-") and not folder.startswith("research-")):
-            out["research"].append({"title": doc_title(fm, lines, p.stem), "updated": mtime_date(p), "file": f})
+            out["research"].append({"title": doc_title(fm, lines, p.stem), "updated": mtime_date(p), "file": f,
+                                    "open_questions": [_public(x) for x in sections(lines, ["Open questions"], body)]})
             continue
-        if folder.startswith("architecture-") and name == f"{folder}.md":
+        if (folder.startswith("architecture-") and main) or str(fm.get("type", "")) == "architecture-spine":
+            out["architecture"].append({"title": str(fm.get("name") or "") or doc_title(fm, lines, p.stem),
+                                        "status": fm.get("status", ""), "updated": mtime_date(p), "file": f})
             for sec in sections(lines, ["Deferred"], body):
                 out["architecture_deferred"].append({**_public(sec), "file": f})
             continue
+        if (folder.startswith("ux-") and main) or (name in ("DESIGN.md", "EXPERIENCE.md")
+                                                   and not (p.parent / f"{folder}.md").is_file()):
+            item = {"title": doc_title(fm, lines, p.stem), "updated": mtime_date(p), "file": f, "open_questions": []}
+            for extra in [p] + ([p.parent / "DESIGN.md", p.parent / "EXPERIENCE.md"] if main else []):
+                if extra.is_file():
+                    if extra != p:
+                        item[extra.stem.lower()] = rel(root, extra)
+                    xl = read(extra).splitlines()
+                    item["open_questions"] += [{**_public(x), "file": rel(root, extra)}
+                                               for x in sections(xl, ["Open questions"], split_frontmatter("\n".join(xl))[1])]
+            out["ux"].append(item)
+            continue
+        if name in ("DESIGN.md", "EXPERIENCE.md"):
+            continue  # 已随 ux-<slug>.md 一起收
+        if "template" in name.lower():
+            continue  # 模板文件（adr-template.md、x.template.md）不是真的文档
 
         template = str(fm.get("template", "")).lower()
         if template == "decision-record":
@@ -489,7 +541,7 @@ def collect(root: Path, files: list[Path]) -> dict:
             bucket, names = TEMPLATE_SECTIONS[template]
             secs = [_public(s) for s in sections(lines, names, body)]
             if secs:
-                key = {"meeting": "meetings", "postmortem": "postmortems", "prd": "prd"}[bucket]
+                key = BUCKETS[bucket]
                 out[key].append({"template": template, "title": fm.get("title", ""), "file": f, "sections": secs})
     return {k: v for k, v in out.items() if v}
 
@@ -519,9 +571,10 @@ def find_adrs(root: Path) -> list[dict]:
     paths: list[Path] | None = None
     git = run(["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"])
     if git is not None and git.returncode == 0:
-        paths = [root / ln for ln in git.stdout.split("\0") if ln and ADR_RE.match(Path(ln).name)]
+        paths = [root / ln for ln in git.stdout.split("\0") if ln and ADR_RE.match(Path(ln).name)
+                 and "template" not in Path(ln).name.lower()]
     if paths is None:  # 不是 git 仓库或 git 不可用时才遍历目录
-        paths = [p for p in root.rglob("adr-*.md") if not skipped(root, p)]
+        paths = [p for p in root.rglob("adr-*.md") if not skipped(root, p) and "template" not in p.name.lower()]
     out = []
     for p in sorted(set(paths)):
         if not p.is_file() or skipped(root, p):
@@ -747,13 +800,14 @@ def read_log(root: Path, rng: str) -> list[dict]:
     return commits
 
 
-def unreleased(root: Path, out_dir: Path, done_plans: set | None = None) -> dict:
+def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: dict | None = None) -> dict:
     """上一个版本 tag（当前分支上可达的）以来的待发布改动，按类别分好，并建议下一个版本号。
 
     plan 归属：在范围内有「实现提交」（同一提交里还改了产出目录外的文件）的可发布 plan 算本版；
     范围内没有实现提交时，上一个 tag 之前找得到它的实现提交才标 shipped_earlier，找不到标 no_impl。
     不受版本管理的 plan 无法和提交对应，单独列在 untracked_plans，条目按提交列出。"""
     done_plans = done_plans or set()
+    refs = refs or {}
     warnings: list[str] = []
     try:
         if git(root, "rev-parse", "--show-toplevel") is None:
@@ -862,8 +916,8 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None) -> dict
             return False
         if old is not None and releasable(split_frontmatter(old)[0], set(), f):
             return True
-        ticket = str(fm_now.get("ticket", "")).strip()
-        return bool(ticket and old_changelog and re.search(rf"工单\s*{re.escape(ticket)}(?![\w.])", old_changelog))
+        ref = refs.get(f, "")  # 只认全局编号：epic 内的局部编号在不同 epic 之间会重复
+        return bool(ref and old_changelog and re.search(rf"工单\s*{re.escape(ref)}(?![\w.])", old_changelog))
 
     def shipped_before(f: str) -> bool:
         """上一个 tag 之前有它的实现提交（plan 和产出目录外的文件一起提交）。"""
@@ -908,7 +962,7 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None) -> dict
             flags["type_unknown"] = ptype or "(空)"
         is_breaking = any(c["breaking"] for c in commits_for)
         item = {"source": "plan", "title": str(fm.get("title", "")) or p.stem, "type": fm.get("type", ""),
-                "ticket": str(fm.get("ticket", "")), "status": fm.get("status", ""), "file": f,
+                "ticket": str(fm.get("ticket", "")), "ref": refs.get(f, ""), "status": fm.get("status", ""), "file": f,
                 "commits": [c["short"] for c in commits_for], "breaking": is_breaking, **flags}
         entries[cat].append(item)
         if is_breaking:
@@ -946,12 +1000,35 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None) -> dict
             "off_flow": off_flow[:OFF_FLOW_CAP], "off_flow_total": len(off_flow), "warnings": warnings}
 
 
+def snapshot(root: Path, out_dir: Path) -> str:
+    """扫描输入的指纹：HEAD、tag、产出目录里的 md/toml、AGENTS.md、Claude Code 记忆。写入前核对，防止旧结果晚写。"""
+    import hashlib
+    h = hashlib.sha256()
+    for args in (("rev-parse", "-q", "--verify", "HEAD"), ("tag", "-l")):
+        r = run(["git", "-C", str(root), *args])
+        h.update((r.stdout if r is not None and r.returncode == 0 else "").encode())
+    files = [p for p in out_dir.rglob("*") if p.suffix in (".md", ".toml") and p.name != "kanban.md"
+             and not skipped(root, p)] if out_dir.is_dir() else []
+    files += [root / n for n in ("AGENTS.md", "CLAUDE.md")]
+    cm = claude_memory(root)
+    files += [Path(i["file"]) for i in cm["items"]] if cm else []
+    for p in sorted(set(files)):
+        with contextlib.suppress(OSError):
+            st = p.stat()
+            h.update(f"{p}\0{st.st_mtime_ns}\0{st.st_size}\n".encode())
+    return h.hexdigest()[:16]
+
+
 def scan_board(root: Path, folder: Path) -> dict:
     st = run_tickets(root, "status", folder)
     store = st.get("store", "repo")
-    nxt = run_tickets(root, "next", folder) if store == "repo" else \
-        {"error": f"工单存在外部看板（{store}），列为近似分组；准确结果要先让 Sofia 同步"}
-    return board(nxt, st, plan_index(root, folder))
+    if store == "repo":
+        return board(run_tickets(root, "next", folder), st, plan_index(root, folder))
+    # 外部看板：按本地镜像算下一步（含依赖），镜像可能不是最新
+    out = board(run_tickets(root, "next", folder, synced=True), st, plan_index(root, folder))
+    if isinstance(out, dict) and "error" not in out:
+        out["mirror"] = f"工单存在外部看板（{store}），按本地镜像计算；要准确结果先让 Sofia 同步"
+    return out
 
 
 def cmd_scan(args) -> None:
@@ -971,11 +1048,16 @@ def cmd_scan(args) -> None:
         "index": {"adrs": find_adrs(root), "party_memories": [], "project_memory": None,
                   "claude_memory": claude_memory(root)},
         "unreleased": None,
+        "snapshot": None,
         "warnings": [],
     }
+    if not args.initiative:  # 单专项扫描不给快照：它的结果只在对话里显示，不写 kanban.md
+        result["snapshot"] = snapshot(root, out_dir)
     if out_dir == root:
         result["warnings"].append("output_folder 就是项目根目录：未归属部分会扫描整个仓库（已跳过依赖和构建目录）")
     if not out_dir.is_dir():
+        if args.initiative:
+            fail(f"找不到 {rel(root, out_dir)}/：还没有任何 BMad 产出，也就没有专项")
         result["warnings"].append(f"产出目录 {rel(root, out_dir)} 不存在：还没有任何 BMad 产出")
         result["unreleased"] = unreleased(root, out_dir)
         print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
@@ -1022,7 +1104,8 @@ def cmd_scan(args) -> None:
         result["unreleased"] = {"skipped": "只看单个专项时不计算待发布和流程外改动；去掉 --initiative 再看"}
     else:
         done_plans = {p for b in boards if isinstance(b, dict) for p in b.get("done_plans", [])}
-        result["unreleased"] = unreleased(root, out_dir, done_plans)
+        refs = {k: v for b in boards if isinstance(b, dict) for k, v in b.get("plan_refs", {}).items()}
+        result["unreleased"] = unreleased(root, out_dir, done_plans, refs)
     print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
 
 
@@ -1103,6 +1186,8 @@ def cmd_write(args) -> None:
             f"> 生成于 {ts}，来源 `/bmadx-kanban`。改状态请找 Sofia（bmad-agent-po），改完重新生成。\n\n"
             f"{block}\n{END} -->")
     path = root / "kanban.md"
+    if snapshot(root, cfg["output_folder"]) != args.snapshot:
+        fail("扫描之后项目有了变化（或正文来自单专项扫描、旧的扫描）；重新运行 scan 再写。未做任何改动", 4)
     tracked = run(["git", "-C", str(root), "ls-files", "--error-unmatch", "--", "kanban.md"])
     if tracked is not None and tracked.returncode == 0:
         fail("kanban.md 已被 git 跟踪，写入会让工作区出现未提交的改动（挡住下一次 bmad-build）；"
@@ -1120,6 +1205,10 @@ def cmd_write(args) -> None:
             ignored = ensure_gitignored(root)
         except OSError as e:
             fail(f"无法写本地忽略规则（{e}）；未做任何改动")
+        if ignored in ("unignored", "failed"):
+            why = ("项目的 .gitignore 明确写了不忽略 kanban.md" if ignored == "unignored"
+                   else "已在本地 .git/info/exclude 加了规则，但 git 仍不忽略 kanban.md（可能被上级 .gitignore 取消忽略）")
+            fail(f"{why}；写入会让工作区出现未提交的改动，挡住下一次 bmad-build。看板未写入", 5)
         fd, tmp = tempfile.mkstemp(dir=root, prefix=".kanban.", suffix=".tmp")
         try:
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
@@ -1139,6 +1228,7 @@ def main() -> None:
     s.add_argument("--initiative", help="只看这一个 initiative（可省略 initiative- 前缀）")
     w = sub.add_parser("write", help="写入 kanban.md 的 AUTO 区")
     w.add_argument("--block", required=True, help="看板正文所在文件，- 表示从 stdin 读")
+    w.add_argument("--snapshot", required=True, help="scan 输出的 snapshot，写入前核对扫描之后项目没变")
     args = ap.parse_args()
     {"scan": cmd_scan, "write": cmd_write}[args.cmd](args)
 
