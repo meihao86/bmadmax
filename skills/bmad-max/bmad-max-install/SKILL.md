@@ -80,7 +80,7 @@ on_complete = "Run the bmad-max-kanban skill to refresh kanban.md in the project
 
 ## 6. 写入术语与记录约定
 
-在项目根目录的 `AGENTS.md` 和 `CLAUDE.md` 里写入下面这个区块（含首尾两行标记），让所有 AI 工具统一理解这几个词和「记暂缓 / 记待办」的去处：
+在项目根目录的 `AGENTS.md` 里写入下面这个区块（含首尾两行标记），让所有 AI 工具统一理解这几个词和「记暂缓 / 记待办」的去处。`CLAUDE.md` 只通过 `@AGENTS.md` 引用它，不重复写：
 
 ```markdown
 <!-- bmad-max:glossary -->
@@ -97,9 +97,10 @@ on_complete = "Run the bmad-max-kanban skill to refresh kanban.md in the project
 ```
 
 规则：
-- 文件不存在就新建，内容只有这个区块。
-- 文件已存在：有 `<!-- bmad-max:glossary -->` 与 `<!-- /bmad-max:glossary -->` 标记时只替换两个标记之间（含标记）的内容；没有标记就把区块追加到文件末尾。区块外的内容一律不动，`bmad-project-context` 维护的 `<!-- bmad:context -->` 区块也不动。
-- `CLAUDE.md` 里已有单独一行 `@AGENTS.md`（已导入 AGENTS.md）时，只写 `AGENTS.md`，避免重复。
+- `AGENTS.md` 不存在就新建，内容只有这个区块。
+- `AGENTS.md` 已存在：有 `<!-- bmad-max:glossary -->` 与 `<!-- /bmad-max:glossary -->` 标记时只替换两个标记之间（含标记）的内容；没有标记就把区块追加到文件末尾。区块外的内容一律不动，`bmad-project-context` 维护的 `<!-- bmad:context -->` 区块也不动。
+- `CLAUDE.md`：不存在就新建，内容只有一行 `@AGENTS.md`；已存在但没有单独一行 `@AGENTS.md` 时，在文件开头加上这一行，其余内容不动；已有这一行就不改。
+- 不要把区块写进 `CLAUDE.md`；`CLAUDE.md` 里已经有旧的 `bmad-max:glossary` 区块时，删掉这个区块（含标记），并在汇报里说明。
 
 ## 7. 执行 bmad setup
 
@@ -112,4 +113,4 @@ on_complete = "Run the bmad-max-kanban skill to refresh kanban.md in the project
 
 ## 汇报
 
-用简体中文，简短列出：git（新建/已存在）、两组 skills 各装了几个、bmad-max-kanban 是否装上、三个覆盖文件（新建/更新）、术语区块写进了哪些文件（新建/追加/替换）、bmad setup 结果（是否 current）。提醒：`bmad-build` 的 `route=oneshot` 小改动不派实现子代理，因此不受该设置影响；`bmad-build` 和 `bmad-retrospective` 跑完会自动刷新看板，Sofia 标 done、code review 之后需要时手动运行 `/bmad-max-kanban`；未做 `git commit`。
+用简体中文，简短列出：git（新建/已存在）、两组 skills 各装了几个、bmad-max-kanban 是否装上、三个覆盖文件（新建/更新）、AGENTS.md 术语区块（新建/追加/替换）、CLAUDE.md 是否新增 @AGENTS.md 引用、bmad setup 结果（是否 current）。提醒：`bmad-build` 的 `route=oneshot` 小改动不派实现子代理，因此不受该设置影响；`bmad-build` 和 `bmad-retrospective` 跑完会自动刷新看板，Sofia 标 done、code review 之后需要时手动运行 `/bmad-max-kanban`；未做 `git commit`。
