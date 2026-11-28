@@ -10,6 +10,7 @@
 - 概览里进度类各格的写法：`board.error` 或 `parent: true` 的 initiative 写 `–`，`error` 的原因写进扫描提示；有 `approximate` 时数字照填，在 initiative 名后加「（近似）」。
 - 第五、六部分不计入概览表。
 - 未修的 `Patch` 评审项缩进列在对应工单下面（通常在「已构建待验收」里），提醒验收前处理。
+- 第二到第四部分每条以来源标签开头，写法见下文「来源标签」，例如 `- 【PRD】是否需要发票功能？ · [prd-checkout.md:14](…)`。
 - 「未归属」放在每部分最后，作为单独一个小节。
 - 只有一个 initiative 且没有未归属内容时，不分小节。
 
@@ -46,24 +47,24 @@
 ## 二、待澄清与注意
 
 ### 待澄清
-- Open question：是否需要发票功能？财务在等 · [initiative-checkout.md:14](…)
-- 评审待决：价格精度用 Decimal 还是分？ · [plan:19](…)
+- 【工单】Open question：是否需要发票功能？财务在等 · [initiative-checkout.md:14](…)
+- 【评审】价格精度用 Decimal 还是分？ · [plan:19](…)
 
 ### 最近决策
-- 2026-11-20 先做网页端，App 延后 · [initiative-checkout.md:15](…)
+- 【工单】2026-11-20 先做网页端，App 延后 · [initiative-checkout.md:15](…)
 
 ### 注意事项
-- Known pitfalls 2 条 → [AGENTS.md](AGENTS.md#L3)
+- 【pitfall】Known pitfalls 2 条 → [AGENTS.md](AGENTS.md#L3)
 
 ## 三、暂缓
 
-- 支持多币种（build 拆分） · [deferred-work.md:1](…)
-- 缓存方案：等流量数据再定（架构） · [architecture-checkout.md:7](…)
+- 【暂缓记录】支持多币种 · build 拆分 · [deferred-work.md:1](…)
+- 【架构】缓存方案：等流量数据再定 · [architecture-checkout.md:7](…)
 
 ## 四、复盘遗留
 
-- 补充价格模块单测（owner: 我） · epic-pricing 复盘结论：Accepted-with-open-items · [retrospective:7](…)
-- 测试环境挂了，等运维（站会 11-27） · [standup-1127.md:7](…)
+- 【复盘】补充价格模块单测（owner: 我） · epic-pricing 复盘结论：Accepted-with-open-items · [retrospective:7](…)
+- 【站会】测试环境挂了，等运维 · 11-27 · [standup-1127.md:7](…)
 
 ## 五、资料索引
 
@@ -100,6 +101,28 @@
 
 - 工单树问题、`tickets.py` 报错、`warnings`、没设 active initiative 等，原样列出并说明影响
 ```
+
+## 来源标签
+
+第二到第四部分每条开头写一个来源标签，只用下表里的标签，不要自创：
+
+| 标签 | 扫描字段 |
+|---|---|
+| 【工单】 | `notes`（initiative / epic / story / bug / spike 的 Notes 段） |
+| 【memlog】 | `memlog` |
+| 【评审】 | `plan_reviews` |
+| 【plan】 | `plan_open_questions`、`plan_deferred` |
+| 【PRD】 | `prd` |
+| 【架构】 | `architecture_deferred` |
+| 【暂缓记录】 | `deferred_work`（`deferred-work.md`） |
+| 【走查】 | `walkthrough` |
+| 【复盘】 | `epic_retrospectives`（含 `deferred_findings`、复盘的 Open questions） |
+| 【站会】【复盘会】【迭代评审】【需求研讨】 | `meetings`，分别对应 standup、retrospective、sprint-review、discovery-workshop 笔记 |
+| 【事故复盘】 | `postmortems` |
+| 【pitfall】 | `pitfalls` |
+
+- 多个来源合并成一条时，标签用保留下来的那个来源，其余来源的链接附在条目末尾。
+- 原来写在括号里的细分信息（如 build 拆分、code review 推迟、手动记录、会议日期）改写成标签后面的关键信息。
 
 ## 资料索引的写法
 
