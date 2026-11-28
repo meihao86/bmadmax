@@ -1,20 +1,21 @@
 # 扫描来源与字段
 
-`kanban.py scan` 输出的 JSON 结构，以及每个字段在 BMad 里对应什么。路径都相对项目根目录；`output_folder` 默认是 `_bmad-output`。
+`kanban.py scan` 输出的 JSON 结构，以及每个字段在 BMad 里对应什么。路径都相对项目根目录；`output_folder` 默认是 `_bmad-output`。每条素材都带 `file`（多数还带 `line`），看板上用它们做来源链接。
 
 ## 顶层
 
 | 字段 | 含义 |
 |---|---|
 | `project_name` / `active_initiative` | 来自 BMad 配置；`active_initiative` 是个人设置，可能为空 |
-| `initiatives[]` | `output_folder` 下每个 `initiative-*` 文件夹，active 的排第一 |
+| `initiatives[]` | `output_folder` 下每个 `initiative-*` 文件夹，active 的排第一；父 initiative 和子 initiative 各占一项 |
 | `unassigned` | 不属于任何 initiative 的内容：`backlog/` 工单，以及 `output_folder` 根目录的文件（没设 initiative 时写进去的） |
-| `pitfalls` | 项目根目录 `AGENTS.md`（或 `CLAUDE.md`）里标题含 pitfall 的段落，`bmad-project-context` 维护 |
-| `warnings` | 产出目录不存在、active initiative 文件夹不存在等 |
+| `pitfalls` | 项目根目录 `AGENTS.md`（或 `CLAUDE.md`）里标题含 pitfall 的段落，`bmad-project-context` 维护。放进第二部分「注意事项」，只给条数和链接，不展开 |
+| `index` | 第五部分资料索引里全项目范围的条目，见下文 |
+| `warnings` | 产出目录不存在、active initiative 文件夹不存在、产出目录就是项目根目录等 |
 
 ## 一、进度（`board`）
 
-来自 `_bmad/method/scripts/tickets.py` 的 `next` 和 `status`。单张工单的状态以 plan 文件（`*-plan.md`）的 `status` 为准：`draft` → `ready-for-dev` → `in-progress` → `in-review` → `built` → `done`，另有 `blocked`、`dropped`。构建最多推进到 `built`，`done` 只能由用户标。
+来自 `_bmad/method/scripts/tickets.py` 的 `next` 和 `status`。单张工单的状态以 plan 文件的 `status` 为准：`draft` → `ready-for-dev` → `in-progress` → `in-review` → `built` → `done`，另有 `blocked`、`dropped`。构建最多推进到 `built`，`done` 只能由用户标。plan 文件有两种命名：挂在工单上的叫 `<type>-<slug>-plan.md`，不挂工单的 build 叫 `plan-<slug>.md`。
 
 | 字段 | 看板列 |
 |---|---|
@@ -27,37 +28,41 @@
 | `columns.recent_done` | 最近完成（按 plan 文件修改时间，最多 5 条） |
 | `counts` | 各列数量，另有 `done`、`dropped`、`total` |
 | `issues` | 工单树本身的问题：`unpinned_after`、`undeclared_after`、`order_conflict`（顺序冲突）、`problems`（孤立 plan、未知状态）、`drift` |
+| `store` | 工单存放方式：`repo`（仓库文件）或外部看板名（jira、linear 等） |
+| `approximate` | 有这个字段时，各列是只凭 `status` 粗分的（外部看板没同步，或 `next` 报错），值是原因；写进扫描提示 |
 | `unsliced: true` | 还没有 `tickets/tickets.toml`，initiative 尚未切分 |
-| `parent: true` | 父 initiative，下面挂子 initiative（`initiatives`），子 initiative 各自也会作为一项出现 |
-| `error` | `tickets.py` 报错，原样放进扫描提示 |
+| `parent: true` | 父 initiative，下面挂子 initiative（`initiatives`），没有自己的工单和计数 |
+| `error` | `tickets.py` 报错，没有列和计数；原样放进扫描提示 |
 
 ## 二、待澄清与注意（`items`）
 
 | 字段 | 来源 | 怎么用 |
 |---|---|---|
-| `notes` | initiative / epic / story / bug / spike 文件的 `## Notes` 段 | `Open question`、`Assumption`、`Unknown`、`Parked`、`Source conflict` 是待澄清；`Decision`、`Dropped` 是历史，只取最近 5 条 `Decision` 作参考；`Waits on` 说明等待原因 |
+| `notes` | initiative / epic / story / bug / spike 文件的 `## Notes` 段（含其中的小标题） | `Open question`、`Assumption`、`Unknown`、`Parked`、`Source conflict` 是待澄清；`Decision`、`Dropped` 是历史，只取最近 5 条 `Decision` 作参考；`Waits on` 说明等待原因 |
 | `memlog` | `.memlog.md`，Sofia 和 `bmad-facilitate` 等写的只追加日志；研究文档（`research-*`）和讨论组（`party-mode`）的 memlog 不扫 | `question`、`assumption` 要判断是否已被后续条目回答；`decision` 作历史参考 |
 | `plan_reviews` | plan 里 `## Code Review` 下未勾选的项 | `Decision` 是等用户拍板的评审发现，`Patch` 是还没修的问题 |
 | `plan_open_questions` | plan 的 `## Open Questions` 段 | 构建前要用户回答的问题 |
-| `decision_records` | `decision-record` 模板写的决策文档 | 只列标题、状态和链接 |
-| `pitfalls`（顶层） | `AGENTS.md` 的 Known pitfalls | 只给条数和链接，不展开 |
+| `prd` 的 `Open questions` 段 | `prd-*/` | PRD 里没回答的问题 |
+| `epic_retrospectives` 的 `Open questions` 段 | 复盘文档 | 复盘留下的、需要人回答的问题 |
+| `decision_records` | `decision-record` 模板写的决策文档 | 列进第五部分资料索引：标题、状态和链接 |
 
 ## 三、暂缓（`items`）
 
 | 字段 | 来源 |
 |---|---|
-| `deferred_work` | `deferred-work.md`：`bmad-build` 拆分出去的目标、`bmad-code-review` 推迟的发现 |
+| `deferred_work` | `deferred-work.md`：`bmad-build` 拆分出去的目标、`bmad-code-review` 推迟的发现、用户手动记的暂缓（`## Deferred from: 手动记录 (日期)` 下） |
 | `plan_deferred` | plan frontmatter 的 `deferred:`，`bmad-build-auto` 推迟的发现 |
 | `architecture_deferred` | `architecture-*/` 架构文档的 `## Deferred` 段 |
-| `prd` | `prd-*/` 的 `Non-goals`、`MVP scope`、`Decisions`、`Open questions` 段：明确不做的、推迟到后续版本的、推迟决定的；其中 `Open questions` 归入待澄清 |
-| `walkthrough` | `walkthrough-*-log.md` 里 `Open:` 行和处理结果含 deferred / open 的 `Result:` 行；同一发现以最后一条为准 |
+| `prd` 的其余段 | `prd-*/`：`Non-goals` 是明确不做的；`MVP scope` 里排除在首版之外的，是推迟到后续版本的；`Decisions` 里写明以后再定的，是推迟决定的 |
+| `walkthrough` | `walkthrough-*-log.md` 里的 `Open:` 行，以及处理结果含 deferred / open 的 `Result:` 行 |
+| `epic_retrospectives.deferred_findings` | 复盘文档 `Findings` 段里处理结果为 defer 的发现 |
 
 ## 四、复盘遗留（`items`）
 
 | 字段 | 来源 |
 |---|---|
-| `epic_retrospectives` | `epic-*/epic-*-retrospective.md` 的 `Action items` 和验收结论段，`bmad-retrospective` 写 |
-| `meetings` | `bmad-ingest` 生成的会议笔记：standup 的 `Blockers`、retrospective 的 `Actions agreed` / `Discussed, not agreed`、sprint-review 的 `New requests` / `Outcome`、discovery-workshop 的 `Open questions` / `Risks and concerns` |
+| `epic_retrospectives` | `epic-*/epic-*-retrospective.md`，`bmad-retrospective` 写：`verdict`（frontmatter 里的验收结论：accepted / accepted-with-open-items / rejected）、`Action items` 和 `Acceptance verdict` 段 |
+| `meetings` | `bmad-ingest` 生成的会议笔记：standup 的 `Blockers` / `After the standup`、retrospective 的 `Actions agreed` / `Discussed, not agreed`、sprint-review 的 `New requests` / `Outcome`、discovery-workshop 的 `Open questions` / `Risks and concerns` |
 | `postmortems` | postmortem 文档的 `Action items` |
 
 ## 五、资料索引
@@ -66,10 +71,8 @@
 
 | 字段 | 来源 |
 |---|---|
-| `index.adrs`（顶层） | 全仓库的 `adr-*.md` 架构决策记录：`bmad-retrospective` 或 `bmad-deep-recon` 提议、用户批准后写在相关代码旁边，全局性的在 `docs/decisions/`。带 `title`、`status`、`updated` |
-| `index.party_memories`（顶层） | `bmad-party-mode` 每个讨论组一份的记忆，默认在 `{output_folder}/party-mode/memories/<讨论组>/.memlog.md`。带讨论组名 `party`、条目数 `entries`、`updated`；不参与待办扫描 |
+| `index.adrs` | 全仓库的 `adr-*.md` 架构决策记录：`bmad-retrospective` 或 `bmad-deep-recon` 提议、用户批准后写在相关代码旁边，全局性的在 `docs/decisions/`。带 `title`、`status`、`updated` |
+| `index.party_memories` | `bmad-party-mode` 每个讨论组一份的记忆，默认在 `{output_folder}/party-mode/memories/<讨论组>/.memlog.md`。带讨论组名 `party`、条目数 `entries`、`updated`；不参与待办扫描 |
 | `items.research` | `bmad-deep-recon` 的研究文档 `research-*`，带 `title`、`updated` |
 | `items.plan_notes` | 每份 plan 的 `## Implementation Notes`：实现时做的决定、改过的文件、遇到的意外。带 `ticket`、`status`、条目数 `entries`、段落起始 `line`、`updated` |
-| `items.decision_records` | 也列进索引（二里已有的最近决策不重复展开） |
-
-每条素材都带 `file`（以及多数带 `line`），看板上用它们做来源链接。
+| `items.decision_records` | 见第二部分的说明 |

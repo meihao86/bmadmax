@@ -5,8 +5,10 @@
 ## 通用规则
 
 - 每条一行：`- [ref] 标题 · 关键信息 · [来源](文件路径#L行号)`。来源链接用相对项目根目录的路径。
-- 某一节或某一列没有内容就整节省略，不写「无」。全部为空时只写概览和一句「暂无待办」。
-- 多个 initiative 时，一到四部分都按 initiative 分小节（`### initiative-xxx`），顺序与概览表一致；`done` 或 `dropped` 的 initiative 只在概览里占一行，不展开。父 initiative 在概览里把子 initiative 缩进列在它下面，按 `tickets.py` 给出的构建顺序。
+- 某一节或其中某个小节（如「阻塞」）没有内容，就省略它，不写「无」。全部为空时只写概览和一句「暂无待办」。
+- 多个 initiative 时，第一到第四部分都按 initiative 分小节（`### initiative-xxx`），顺序与概览表一致；`done` 或 `dropped` 的 initiative 只在概览里占一行，不展开。概览里，子 initiative 缩进列在父 initiative 下面，按 `tickets.py` 给出的构建顺序排列。
+- 概览里进度类各格的写法：`board.error` 或 `parent: true` 的 initiative 写 `–`，`error` 的原因写进扫描提示；有 `approximate` 时数字照填，在 initiative 名后加「（近似）」。
+- 未修的 `Patch` 评审项缩进列在对应工单下面（通常在「已构建待验收」里），提醒验收前处理。
 - 「未归属」放在每部分最后，作为单独一个小节。
 - 只有一个 initiative 且没有未归属内容时，不分小节。
 
@@ -84,7 +86,7 @@
 - 工单树问题、`tickets.py` 报错、`warnings`、没设 active initiative 等，原样列出并说明影响
 ```
 
-### 资料索引的写法
+## 资料索引的写法
 
 - 这一部分给人翻阅用：每条只写标题、链接和一两个关键信息（状态、日期、工单号），不摘录内容。
 - 每个小节按更新日期倒序；超过 10 条时只列最近 10 条，末尾写「另有 N 份」并链接到所在文件夹。
@@ -95,7 +97,7 @@
 
 - 阻塞、待验收、进行中、待开工：对应 `counts` 里的 `blocked`、`to_accept`、`in_progress`、`ready_to_start`。
 - 待细化：`ready_to_refine` + `unrefined_epics`。
-- 待澄清：经你判断后仍然开着的 Open question、Assumption、Unknown、Parked、Source conflict、memlog 的 question / assumption、plan 的 `Decision` 评审项和 Open Questions、PRD 的 Open questions。
-- 暂缓：去重后的 deferred-work、plan deferred、架构 Deferred、PRD 推迟项、走查遗留。
-- 未修的 `Patch` 评审项不单独计数，缩进列在对应工单下面（通常在「已构建待验收」里），提醒验收前处理。
+- 待澄清：经你判断后仍然开着的 Open question、Assumption、Unknown、Parked、Source conflict、memlog 的 question / assumption、plan 的 `Decision` 评审项和 Open Questions、PRD 和复盘的 Open questions。
+- 暂缓：去重后的 deferred-work、plan deferred、架构 Deferred、PRD 推迟项、走查遗留、复盘里 defer 的发现。
+- 未修的 `Patch` 评审项不单独计数。
 - 复盘遗留：没落实的复盘行动项、会议笔记里的阻塞和行动项、postmortem 行动项。
