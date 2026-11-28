@@ -448,3 +448,29 @@ def test_claude_memory_shared_by_repo_subdirectory(tmp_path, monkeypatch):
     d = cfg / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(repo.resolve())) / "memory"
     d.mkdir(parents=True)
     assert kanban.claude_memory(sub)["dir"] == str(d)
+
+
+def test_project_memory_keeps_author(tmp_path):
+    out = tmp_path / "_bmad-output"
+    out.mkdir()
+    (out / ".memlog.md").write_text(
+        "---\ntopic: t\n---\n\n- (decision by ai) 用 Decimal；考虑过：整数分\n- (by user) 只有作者\n- (fact) 无作者\n",
+        encoding="utf-8")
+    es = kanban.project_memory(tmp_path, out)["entries"]
+    assert [(e["kind"], e["by"]) for e in es] == [("decision", "ai"), ("", "user"), ("fact", "")]
+
+
+def test_collect_plan_unsettled_and_notes_text(tmp_path):
+    plan = tmp_path / "story-x-plan.md"
+    plan.write_text(
+        "---\nstatus: built\nticket: '1.2'\n---\n\n## Implementation Notes\n\n- 决定：缓存放内存\n\n"
+        "## Review Triage Log\n\n<!-- verdict counts (high/medium/low/false/maybe-false) -->\n"
+        "### Pass 1 — high: 0, medium: 1, low: 0, false: 2, maybe-false: 1\n"
+        "- maybe-false: 并发写可能丢数据；要查锁是否覆盖 save() · route: defer\n"
+        "- false: 空指针；调用方已判空\n"
+        "| 2 | maybe-false | 时区换算 | 要查服务器 TZ |\n",
+        encoding="utf-8")
+    out = kanban.collect(tmp_path, [plan])
+    assert [u["line"] for u in out["plan_unsettled"]] == [14, 16]
+    assert out["plan_unsettled"][0]["ticket"] == "1.2"
+    assert "缓存放内存" in out["plan_notes"][0]["text"]

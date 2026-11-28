@@ -107,6 +107,7 @@ on_complete = "Run the bmad-max-kanban skill to refresh kanban.md in the project
 - 「记暂缓：……」：追加到当前专项文件夹的 `deferred-work.md`，即 `{output_folder}/{active_initiative}/deferred-work.md`。两个值用 `uv run _bmad/scripts/resolve_config.py --project-root . --key core.output_folder --key core.active_initiative` 读取；输出里的 `{project-root}` 要换成项目根目录的实际路径；输出里没有 `core.active_initiative`，或它指的文件夹不存在时，改用 `{output_folder}/deferred-work.md` 并告诉用户。写在当天的 `## Deferred from: 手动记录 (YYYY-MM-DD)` 标题下（没有就在文件末尾新建），一条一个 `- ` 开头的条目；只追加，不改已有内容。
 - 「记待办：……」：交给 Sofia（bmad-agent-po），写成待办池 `backlog/` 里的一张工单。
 - 「记住：……」：写进项目记忆 `{output_folder}/.memlog.md`（`output_folder` 按「记暂缓」的方法读取），不要只写进你自己的私有记忆：这个文件各 agent 共用。文件不存在时先运行 `uv run _bmad/scripts/memlog.py init --path <文件> --field topic=项目记忆`，然后运行 `uv run _bmad/scripts/memlog.py append --path <文件> --type <类型> --by user --text "……"`，类型用 `decision`、`constraint`、`preference`、`fact`、`question`、`assumption` 之一。只追加：推翻旧条目时追加一条新的并写明推翻哪条，不改旧条目。必须遵守的规则不记在这里，请用户用 `bmad-project-context` 写进 `AGENTS.md`。
+- AI 替用户做的选择也记进项目记忆：用户说「跳过」「你来定」，或无人值守运行时你替用户选了会影响结果的方案，用 `--type decision --by ai`，正文写选了什么、还考虑过哪些选项、为什么这样选。用户明确跳过、你也没有替他定的问题，用 `--type question --by ai` 记下问题和可选项。只记用户会在结果里注意到的选择，纯实现细节照常写在 plan 的 `## Implementation Notes`。
 - 用户问「之前记过什么」，或需要了解项目背景时，先读项目记忆。
 - 「看待办 / 看板」：运行 bmad-max-kanban。
 - 对话和文档正文用中文，但写进 BMad 文件的字段名、状态值和行前缀（如 `status: built`、`refined: false`、`Open question:`、`Decision:`）保持英文原文：BMad 和看板的脚本按英文解析。

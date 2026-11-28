@@ -43,6 +43,7 @@
 | `memlog` | `.memlog.md`，Sofia 和 `bmad-facilitate` 等写的只追加日志；研究文档（`research-*`）和讨论组（`party-mode`）的 memlog 不扫 | `question`、`assumption` 要判断是否已被后续条目回答；`decision` 作历史参考 |
 | `plan_reviews` | plan 里 `## Code Review` 下未勾选的项 | `Decision` 是等用户拍板的评审发现，`Patch` 是还没修的问题 |
 | `plan_open_questions` | plan 的 `## Open Questions` 段 | 构建前要用户回答的问题 |
+| `plan_unsettled` | plan 的 `## Review Triage Log` 里判为 `maybe-false` 的行：评审没能确定问题是否存在，行里写着要查什么才能下结论 | 待澄清；同一发现在多轮评审里重复出现（带 `carried`）时合并成一条；已经作为 defer 进了 `deferred` 或 `deferred-work.md` 的放进暂缓，不在这里重复 |
 | `prd` 的 `Open questions` 段 | `prd-*/` | PRD 里没回答的问题 |
 | `epic_retrospectives` 的 `Open questions` 段 | 复盘文档 | 复盘留下的、需要人回答的问题 |
 | `decision_records` | `decision-record` 模板写的决策文档 | 列进第五部分资料索引：标题、状态和链接 |
@@ -74,10 +75,10 @@
 |---|---|
 | `index.adrs` | 全仓库的 `adr-*.md` 架构决策记录：`bmad-retrospective` 或 `bmad-deep-recon` 提议、用户批准后写在相关代码旁边，全局性的在 `docs/decisions/`。带 `title`、`status`、`updated` |
 | `index.party_memories` | `bmad-party-mode` 每个讨论组一份的记忆，默认在 `{output_folder}/party-mode/memories/<讨论组>/.memlog.md`。带讨论组名 `party`、条目数 `entries`、`updated`；不参与待办扫描 |
-| `index.project_memory` | 项目记忆 `{output_folder}/.memlog.md`：用户说「记住：……」时写入（bmad-max-install 的术语约定），各 agent 共用。带 `count`、`updated` 和全部条目 `entries`（`kind`、`text`、`line`）；没有这个文件时为 null。它不进 `items.memlog`，其中的 `question`、`assumption` 由你判断是否仍开着，开着的放进第二部分「待澄清」 |
+| `index.project_memory` | 项目记忆 `{output_folder}/.memlog.md`：用户说「记住：……」时写入（bmad-max-install 的术语约定），各 agent 共用。带 `count`、`updated` 和全部条目 `entries`（`kind`、`by`、`text`、`line`；`by` 是标签里 `by` 后面的作者，`ai` 表示 AI 替用户做的选择或记下的跳过问题）；没有这个文件时为 null。它不进 `items.memlog`，其中的 `question`、`assumption` 由你判断是否仍开着，开着的放进第二部分「待澄清」 |
 | `index.claude_memory` | Claude Code 的本机自动记忆 `~/.claude/projects/<编码路径>/memory/`（设了 `CLAUDE_CONFIG_DIR` 时用它代替 `~/.claude`），按 git 仓库根、主工作树、项目根依次找，同一仓库的子目录和 worktree 共用一份。带 `dir` 和 `items`（`name`、`description`、`type`、`updated`、绝对路径 `file`）。找不到时为 null：没用过 Claude Code，或 Claude Code 改了路径编码规则（它不是公开接口）。Codex、OpenCode、Antigravity 的私有记忆不扫：Codex 的记忆所有项目混在一起且由它自动生成，OpenCode 没有内置记忆，Antigravity 的存放路径没有文档、各版本不一致 |
 | `items.research` | `bmad-deep-recon` 的研究文档 `research-*`，带 `title`、`updated` |
-| `items.plan_notes` | 每份 plan 的 `## Implementation Notes`：实现时做的决定、改过的文件、遇到的意外。带 `ticket`、`status`、条目数 `entries`、段落起始 `line`、`updated` |
+| `items.plan_notes` | 每份 plan 的 `## Implementation Notes`：实现时做的决定、改过的文件、遇到的意外。带 `ticket`、`status`、条目数 `entries`、段落正文 `text`（过长时 `truncated: true`）、段落起始 `line`、`updated` |
 | `items.decision_records` | 见第二部分的说明 |
 
 ## 六、待发布（`unreleased`）

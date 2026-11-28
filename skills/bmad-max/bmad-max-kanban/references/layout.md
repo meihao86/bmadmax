@@ -79,9 +79,13 @@
 
 ### 实现笔记（按专项）
 - [1.1] Pricing scaffold · built · 6 条 · [查看](…/story-pricing-scaffold-plan.md#L40)
+  - 决定：价格缓存放内存，不引入 Redis
 
 ### 讨论组记忆
 - installed（默认讨论组）· 23 条 · 2026-11-26 · [查看](_bmad-output/party-mode/memories/installed/.memlog.md)
+
+### AI 代做的决定
+- 价格精度用 Decimal（考虑过：整数分；理由：要支持三位小数）· [.memlog.md:9](_bmad-output/.memlog.md#L9)
 
 ### 项目记忆
 - decision：先做网页端，App 延后 · [.memlog.md:5](_bmad-output/.memlog.md#L5)
@@ -121,6 +125,7 @@
 | 【项目记忆】 | `index.project_memory` 里仍开着的 `question`、`assumption` |
 | 【评审】 | `plan_reviews` |
 | 【plan】 | `plan_open_questions`、`plan_deferred` |
+| 【评审未定】 | `plan_unsettled` |
 | 【PRD】 | `prd` |
 | 【架构】 | `architecture_deferred` |
 | 【暂缓记录】 | `deferred_work`（`deferred-work.md`） |
@@ -138,6 +143,8 @@
 - 这一部分给人翻阅用：每条只写标题、链接和一两个关键信息（状态、日期、工单号），不摘录内容。
 - 每个小节按更新日期倒序；超过 10 条时只列最近 10 条，末尾写「另有 N 份」并链接到所在文件夹。
 - 实现笔记只列有内容的 plan；已完成的工单也列，方便日后回查。
+- AI 代做的决定：`index.project_memory` 里 `kind` 为 `decision`、`by` 为 `ai` 的条目，倒序全部列出，不受下面 20 条的限制；它们不再在「项目记忆」里重复。`by` 为 `ai` 的 `question` 放进第二部分「待澄清」。
+- 实现笔记：每份 plan 下缩进列出 `text` 里写明的决定（「决定」「decided」「chose」之类，或明显是在几个做法里选了一个的条目），每份最多 3 条；只改了哪些文件、没有取舍的条目不列。
 - 项目记忆：按 `entries` 倒序列出（最新在前），超过 20 条只列最近 20 条，末尾写「另有 N 条」。被后面条目推翻的不列；仍开着的 `question`、`assumption` 放进第二部分「待澄清」（来源标签【项目记忆】），这里不重复。
 - Claude Code 本机记忆：`index.claude_memory` 为 null 时省略这一小节。链接用 `file://` 加绝对路径（记忆文件不在项目里）。
 
@@ -154,7 +161,7 @@
 
 - 阻塞、待验收、进行中、待开工：对应 `counts` 里的 `blocked`、`to_accept`、`in_progress`、`ready_to_start`。
 - 待细化：`ready_to_refine` + `unrefined_epics`。
-- 待澄清：经你判断后仍然开着的 Open question、Assumption、Unknown、Parked、Source conflict、memlog 和项目记忆的 question / assumption、plan 的 `Decision` 评审项和 Open Questions、PRD 和复盘的 Open questions。
+- 待澄清：经你判断后仍然开着的 Open question、Assumption、Unknown、Parked、Source conflict、memlog 和项目记忆的 question / assumption、plan 的 `Decision` 评审项、Open Questions 和评审未定项、PRD 和复盘的 Open questions。
 - 暂缓：去重后的 deferred-work、plan deferred、架构 Deferred、PRD 推迟项、走查遗留、复盘里 defer 的发现。
 - 未修的 `Patch` 评审项不单独计数。
 - 复盘遗留：没落实的复盘行动项、会议笔记里的阻塞和行动项、postmortem 行动项。

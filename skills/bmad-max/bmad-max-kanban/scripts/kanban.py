@@ -329,7 +329,7 @@ def collect(root: Path, files: list[Path]) -> dict:
     out = {k: [] for k in ("notes", "memlog", "plan_reviews", "plan_open_questions", "plan_deferred",
                            "deferred_work", "architecture_deferred", "prd", "walkthrough",
                            "epic_retrospectives", "meetings", "postmortems", "decision_records",
-                           "research", "plan_notes")}
+                           "research", "plan_notes", "plan_unsettled")}
     for p in sorted(files):
         if skipped(root, p):
             continue
@@ -384,7 +384,16 @@ def collect(root: Path, files: list[Path]) -> dict:
                 out["plan_notes"].append({"title": fm.get("title", ""), "ticket": str(fm.get("ticket", "")),
                                           "status": status, "line": sec["line"],
                                           "entries": sum(1 for ln in sec["text"].splitlines() if ln.strip()),
+                                          "text": sec["text"], "truncated": sec["truncated"],
                                           "updated": mtime_date(p), "file": f})
+            # 评审分诊记录里没定论的发现（maybe-false）：每行写着要查什么才能下结论
+            for sec in sections(lines, ["Review Triage Log"], body):
+                for k in range(sec["start"], sec["end"]):
+                    ln = lines[k].strip()
+                    if re.match(r"^([-*|]|\d+\.)\s*", ln) and "maybe-false" in ln \
+                            and not re.search(r"maybe-false\s*[:=]\s*\d|\d+\s*maybe-false", ln):
+                        out["plan_unsettled"].append({"text": ln, "file": f, "line": k + 1,
+                                                      "ticket": str(fm.get("ticket", "")), "plan_status": status})
             continue
 
         if name.endswith("-retrospective.md") and p.parent.name.startswith("epic-"):
@@ -522,8 +531,12 @@ def project_memory(root: Path, out_dir: Path) -> dict | None:
         if not ln.startswith("- "):
             continue
         m = re.match(r"^-\s+\(([^)]*)\)\s*(.*)$", ln)
-        kind = m.group(1).split(" by ")[0].strip() if m else ""
-        entries.append({"kind": kind, "text": m.group(2) if m else ln[2:].strip(), "line": i})
+        label = m.group(1) if m else ""
+        kind, _, by = label.partition(" by ")
+        if label.startswith("by "):
+            kind, by = "", label[3:]
+        entries.append({"kind": kind.strip(), "by": by.strip(), "text": m.group(2) if m else ln[2:].strip(),
+                        "line": i})
     return {"file": rel(root, p), "updated": mtime_date(p), "count": len(entries), "entries": entries}
 
 
