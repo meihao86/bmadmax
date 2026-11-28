@@ -104,6 +104,7 @@ on_complete = "Run the bmad-max-kanban skill to refresh kanban.md in the project
 由 bmad-max-install 维护，重装时整块替换；要保留的内容请写在区块外。
 
 - 术语：initiative = 专项，retrospective = 复盘，deferred = 暂缓，backlog = 待办池。
+- 要改代码时走 `bmad-build`（无人值守时走 `bmad-build-auto`），由它写 plan、记决定和暂缓；只有错别字、格式、忽略文件、配置清理这类小修小补可以直接改。用户说「直接改」时照做，并提醒这次改动不会有 plan，看板会把它列为流程外改动。
 - 「记暂缓：……」：追加到当前专项文件夹的 `deferred-work.md`，即 `{output_folder}/{active_initiative}/deferred-work.md`。两个值用 `uv run _bmad/scripts/resolve_config.py --project-root . --key core.output_folder --key core.active_initiative` 读取；输出里的 `{project-root}` 要换成项目根目录的实际路径；输出里没有 `core.active_initiative`，或它指的文件夹不存在时，改用 `{output_folder}/deferred-work.md` 并告诉用户。写在当天的 `## Deferred from: 手动记录 (YYYY-MM-DD)` 标题下（没有就在文件末尾新建），一条一个 `- ` 开头的条目；只追加，不改已有内容。
 - 「记待办：……」：交给 Sofia（bmad-agent-po），写成待办池 `backlog/` 里的一张工单。
 - 「记住：……」：写进项目记忆 `{output_folder}/.memlog.md`（`output_folder` 按「记暂缓」的方法读取），不要只写进你自己的私有记忆：这个文件各 agent 共用。文件不存在时先运行 `uv run _bmad/scripts/memlog.py init --path <文件> --field topic=项目记忆`，然后运行 `uv run _bmad/scripts/memlog.py append --path <文件> --type <类型> --by user --text "……"`，类型用 `decision`、`constraint`、`preference`、`fact`、`question`、`assumption` 之一。只追加：推翻旧条目时追加一条新的并写明推翻哪条，不改旧条目。必须遵守的规则不记在这里，请用户用 `bmad-project-context` 写进 `AGENTS.md`。

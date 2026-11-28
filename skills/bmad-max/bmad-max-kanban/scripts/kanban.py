@@ -53,6 +53,7 @@ REVERTS_RE = re.compile(r"This reverts commit ([0-9a-f]{7,40})")
 PLAN_CATEGORY = {"feature": "added", "bugfix": "fixed", "refactor": "changed", "chore": "other"}
 COMMIT_CATEGORY = {"feat": "added", "fix": "fixed", "perf": "changed", "refactor": "changed", "revert": "removed",
                    "security": "security"}  # scope 为 security 的提交也归入 security
+OFF_FLOW_CAP = 20  # 流程外改动最多列几条
 CATEGORIES = ("added", "changed", "fixed", "removed", "security", "other")
 
 # 由文档 frontmatter 的 template 字段决定摘哪几段（bmad-ingest 会议笔记与方法模块文档模板）
@@ -743,8 +744,11 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None) -> dict
             continue
         if info["type"] == "chore" and info["scope"] == "release":
             continue
-        plain.append({**c, **info})
+        plain.append({**c, **info, "outside": outside})
 
+    # 流程外改动：改了产出目录外的文件、却没有 plan 一起提交（没走 bmad-build），最新的在前
+    off_flow = [{"sha": c["short"], "subject": c["subject"].strip(), "files": c["outside"][:5],
+                 "file_count": len(c["outside"])} for c in plain]
     shas = {c["sha"] for c in plain}
     reverted = {c["reverts"] for c in plain if c["reverts"] and c["reverts"] in shas}
     for c in plain:
@@ -796,7 +800,8 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None) -> dict
     return {"last_tag": last_tag, "range": rng if has_head else "", "first_release": not last_tag,
             "base_version": base, "base_version_file": base_file, "entries": entries, "breaking": breaking,
             "suggested_bump": bump, "suggested_version": version,
-            "count": sum(len(entries[c]) for c in CATEGORIES if c != "other"), "warnings": warnings}
+            "count": sum(len(entries[c]) for c in CATEGORIES if c != "other"),
+            "off_flow": off_flow[:OFF_FLOW_CAP], "off_flow_total": len(off_flow), "warnings": warnings}
 
 
 def scan_board(root: Path, folder: Path) -> dict:

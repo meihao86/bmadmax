@@ -99,5 +99,6 @@
 | `breaking` | 所有破坏性变更条目的列表；这些条目同时也在 `entries` 的原类别里，排版时只列在破坏性变更下 |
 | `suggested_bump` / `suggested_version` | 建议的升级级别和版本号：有破坏性变更升主版本号（major；0.x 阶段升次版本号），有新增升次版本号（minor），否则升修订号（patch）；没有可发布的改动时为空 |
 | `count` | 除「其他」外的条目数（破坏性变更条目按原类别计入） |
+| `off_flow` / `off_flow_total` | 流程外改动：范围内改了产出目录外的文件、却没有 plan 一起提交的提交（没走 `bmad-build`），最新的在前，最多 20 条；`off_flow_total` 是总数。每条带 `sha`、`subject`、`files`（最多 5 个）、`file_count`。和 `entries` 里 `source: commit` 的条目是同一批提交（含其他类和被撤销的），用途不同：这里提醒哪些改动没留下 plan、决定和暂缓记录 |
 | `warnings` | 读取 git 超时等，写进扫描提示 |
 | `error` | 无法计算待发布内容的原因（如不是 git 仓库），写进扫描提示 |

@@ -294,6 +294,9 @@ def test_unreleased_follows_bmad_lifecycle(tmp_path):
     assert by_title["B 功能"].get("shipped_earlier") is True
     assert "shipped_earlier" not in by_title["C 功能"]
     assert u["suggested_bump"] == "minor" and u["suggested_version"] == "v1.1.0"
+    # 流程外改动：只有不带 plan 的普通提交，最新的在前；标 done 等只改产出目录的提交不算
+    assert [x["subject"] for x in u["off_flow"]] == ["docs: 测试计划", "fix(core): 修复计算"]
+    assert u["off_flow"][1]["files"] == ["src/core.py"] and u["off_flow_total"] == 2
 
 
 def test_unreleased_breaking_through_plan_commit(tmp_path):
