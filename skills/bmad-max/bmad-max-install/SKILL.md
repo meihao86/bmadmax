@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 本技能装在全局，在项目里运行；下面装的 skills 都只装进当前项目。
 
-在**当前工作目录**依次完成下面 6 步。每步先检查再做，已完成的跳过并如实汇报，任何一步失败立即停下报告原因，不要硬往下走。重装（再次运行）也走同样的流程。
+在**当前工作目录**依次完成下面 7 步。每步先检查再做，已完成的跳过并如实汇报，任何一步失败立即停下报告原因，不要硬往下走。重装（再次运行）也走同样的流程。
 
 ## 前置条件
 
@@ -120,6 +120,16 @@ on_complete = "Run the bmad-max-kanban skill to refresh kanban.md in the project
 - setup 只会补充 `_bmad/scripts` 与配置，不会改动第 4 步写的 `_bmad/custom/*.toml`；完成后确认这三个文件仍在且内容未变。
 - setup 里的删除、迁移类操作仍须先问用户。
 
+## 7. 建立项目规则（可选）
+
+bmad setup 完成后，按项目情况决定是否运行 `bmad-project-context`。它是对话式的，每次写入都要用户批准，所以不要自动运行。
+
+先判断项目里有没有已有内容：运行 `git ls-files --cached --others --exclude-standard`，去掉 `.claude/`、`.agents/`、`_bmad/`、`_bmad-output/` 下的文件，以及 `AGENTS.md`、`CLAUDE.md`、`kanban.md`、`.gitignore`、`skills-lock.json`，看还剩不剩文件。
+
+- **有剩余文件（已有代码或文档的项目）**：问用户「要现在运行 bmad-project-context 建立项目规则吗？」。用户同意时，用 Skill 工具调用 `bmad-project-context`，并在调用时说明：`AGENTS.md` 里的 `<!-- bmad-max:glossary -->` 区块由 bmad-max-install 维护，保持原样，不要并入、改写、移动或列进改动清单。用户拒绝时跳过，在汇报里提醒以后可以运行 `/bmad-project-context`。
+- **没有剩余文件（空项目）**：不运行。在汇报里提醒：写好专项（initiative）后再运行 `/bmad-project-context`，它会以专项文件为依据建立规则。
+- **无人值守运行**：不运行，只在汇报里提醒。
+
 ## 汇报
 
 用简体中文，简短列出下面各项。
@@ -132,6 +142,7 @@ on_complete = "Run the bmad-max-kanban skill to refresh kanban.md in the project
 - `AGENTS.md` 术语区块：新建、追加、替换，还是因标记不成对未改
 - `CLAUDE.md`：是否新增了 `@AGENTS.md` 引用、是否删除了旧区块
 - bmad setup 结果：是否 current
+- bmad-project-context：已运行、用户拒绝、空项目未运行，还是无人值守未运行
 
 提醒用户：
 - `bmad-build` 的 oneshot 路线（小改动）不派实现子代理，不受 4.1 的模型设置影响。

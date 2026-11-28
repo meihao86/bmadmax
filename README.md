@@ -16,6 +16,7 @@
 - 让 `bmad-build` 与 `bmad-retrospective` 完成后自动刷新看板
 - 在 `AGENTS.md` 写入中文术语与记录约定（`CLAUDE.md` 通过 `@AGENTS.md` 引用）
 - 执行 `bmad setup`
+- 已有代码的项目，问你要不要运行 `bmad-project-context` 建立项目规则（空项目跳过）
 
 `bmad-max-kanban` 只读，不改任何工单。`kanban.md` 里「我的备注」下面是你的手写区，每次刷新都原样保留。`kanban.md` 会被加进 `.gitignore`，所以手写内容不受 git 版本管理，重要的内容请另外保存。
 
