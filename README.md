@@ -14,3 +14,18 @@ npx skills add meihao86/bmadmax/skills/bmad-max/bmad-max-install -g --agent clau
 ```
 
 然后在项目目录里运行 `/bmad-max-install`。需要 Node.js（`npx`）和 [uv](https://docs.astral.sh/uv/)。
+
+这条命令不会询问任何问题，直接装好：
+
+| 参数 | 作用 |
+|---|---|
+| `-g` | 装到全局（用户级目录），不会问装在全局还是项目；去掉它就装进当前项目 |
+| `--agent claude-code codex antigravity opencode` | 只给这 4 个 agent 安装，不会弹出 agent 选择列表；空格分隔，写 `--agent '*'` 则给所有支持的 agent 安装 |
+| `-y` | 跳过所有确认提示 |
+| `--copy` | 把文件复制到各 agent 的全局技能目录（Claude Code 是 `~/.claude/skills/`），而不是建符号链接 |
+
+只想看会装哪些技能、不真正安装：
+
+```bash
+npx skills add meihao86/bmadmax/skills/bmad-max/bmad-max-install --list
+```
