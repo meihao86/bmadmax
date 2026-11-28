@@ -4,8 +4,19 @@
 
 | 技能 | 作用 |
 |---|---|
-| `bmad-max-install` | 装在全局。在项目里运行 `/bmad-max-install`，一键完成：初始化 git、安装 BMad 的 core-tools 与 method、装上 `bmad-max-kanban`、把实现子代理固定为 sonnet + medium、让 `bmad-build` 与 `bmad-retrospective` 完成后自动刷新看板、执行 `bmad setup` |
+| `bmad-max-install` | 装在全局。在项目里运行 `/bmad-max-install`，一键完成：初始化 git、安装 BMad 的 core-tools 与 method、装上 `bmad-max-kanban`、把实现子代理固定为 sonnet + medium、让 `bmad-build` 与 `bmad-retrospective` 完成后自动刷新看板、在 `AGENTS.md` / `CLAUDE.md` 写入中文术语与记录约定、执行 `bmad setup` |
 | `bmad-max-kanban` | 由 `bmad-max-install` 装进项目。运行 `/bmad-max-kanban`，把进度、待澄清、暂缓事项和复盘遗留汇总到项目根目录的 `kanban.md`（只读，不改工单；手写区每次保留） |
+
+## 中文术语与记录约定
+
+装好后，项目里可以直接这样说：
+
+| 你说 | AI 做什么 |
+|---|---|
+| 专项 / 复盘 / 暂缓 / 待办池 | 对应 BMad 的 initiative / retrospective / deferred / backlog |
+| 记暂缓：…… | 追加到当前专项的 `deferred-work.md` |
+| 记待办：…… | 交给 Sofia（bmad-agent-po）写成 `backlog/` 里的一张工单 |
+| 看待办 / 看板 | 运行 `bmad-max-kanban`，暂缓和待办都会出现在 `kanban.md` 里 |
 
 ## 安装
 

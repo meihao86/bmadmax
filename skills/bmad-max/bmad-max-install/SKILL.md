@@ -1,6 +1,6 @@
 ---
 name: bmad-max-install
-description: 一键为当前项目装好 BMAD：初始化 git、安装 core-tools 与 method 两组 skills 和 bmad-max-kanban 看板技能，把实现子代理固定为 sonnet 模型、中档思考程度，最后执行 bmad setup。用户输入 /bmad-max-install 或说「bmad-max-install」「一键装 bmad」时使用。
+description: 一键为当前项目装好 BMAD：初始化 git、安装 core-tools 与 method 两组 skills 和 bmad-max-kanban 看板技能，把实现子代理固定为 sonnet 模型、中档思考程度，写入中文术语与记录约定，最后执行 bmad setup。用户输入 /bmad-max-install 或说「bmad-max-install」「一键装 bmad」时使用。
 disable-model-invocation: true
 ---
 
@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 本技能装在全局，在项目里运行；下面装的 skills 都只装进当前项目。
 
-在**当前工作目录**依次完成下面 6 步。每步先检查再做，已完成的跳过并如实汇报，任何一步失败立即停下报告原因，不要硬往下走。
+在**当前工作目录**依次完成下面 7 步。每步先检查再做，已完成的跳过并如实汇报，任何一步失败立即停下报告原因，不要硬往下走。
 
 ## 1. Git 初始化
 
@@ -78,9 +78,32 @@ on_complete = "Run the bmad-max-kanban skill to refresh kanban.md in the project
 - 不要动 `.claude/skills/` 里的 `customize.toml`（每次更新都会被覆盖）。
 - 审查子代理不在此设置：BMAD 规定它们必须与当前会话同模型档位。
 
-## 6. 执行 bmad setup
+## 6. 写入术语与记录约定
 
-前 5 步全部完成后，用 Skill 工具调用 `bmad`，参数为「setup」（首次安装），并严格按其 `references/setup.md` 的流程走：先 `--status` 检查，再按需 Fix（配置问题逐条询问用户、写入 `_bmad`）。
+在项目根目录的 `AGENTS.md` 和 `CLAUDE.md` 里写入下面这个区块（含首尾两行标记），让所有 AI 工具统一理解这几个词和「记暂缓 / 记待办」的去处：
+
+```markdown
+<!-- bmad-max:glossary -->
+## BMad 术语与记录约定
+
+由 bmad-max-install 维护，重装时整块替换；要保留的内容请写在区块外。
+
+- 术语：initiative = 专项，retrospective = 复盘，deferred = 暂缓，backlog = 待办池。
+- 「记暂缓：……」：追加到当前专项文件夹的 `deferred-work.md`，即 `{output_folder}/{active_initiative}/deferred-work.md`；没有当前专项时用 `{output_folder}/deferred-work.md`。两个值用 `uv run _bmad/scripts/resolve_config.py --project-root . --key core.output_folder --key core.active_initiative` 读取。写在当天的 `## Deferred from: 手动记录 (YYYY-MM-DD)` 标题下（没有就在文件末尾新建），一条一个 `- ` 开头的条目；只追加，不改已有内容。
+- 「记待办：……」：交给 Sofia（bmad-agent-po），写成待办池 `backlog/` 里的一张工单。
+- 「看待办 / 看板」：运行 bmad-max-kanban。
+- 对话和文档正文用中文，但写进 BMad 文件的字段名、状态值和行前缀（如 `status: built`、`refined: false`、`Open question:`、`Decision:`）保持英文原文：BMad 和看板的脚本按英文解析。
+<!-- /bmad-max:glossary -->
+```
+
+规则：
+- 文件不存在就新建，内容只有这个区块。
+- 文件已存在：有 `<!-- bmad-max:glossary -->` 与 `<!-- /bmad-max:glossary -->` 标记时只替换两个标记之间（含标记）的内容；没有标记就把区块追加到文件末尾。区块外的内容一律不动，`bmad-project-context` 维护的 `<!-- bmad:context -->` 区块也不动。
+- `CLAUDE.md` 里已有单独一行 `@AGENTS.md`（已导入 AGENTS.md）时，只写 `AGENTS.md`，避免重复。
+
+## 7. 执行 bmad setup
+
+前 6 步全部完成后，用 Skill 工具调用 `bmad`，参数为「setup」（首次安装），并严格按其 `references/setup.md` 的流程走：先 `--status` 检查，再按需 Fix（配置问题逐条询问用户、写入 `_bmad`）。
 
 规则：
 - 需要 `uv`；缺失就如实说明并停下，不要用其它方式写 `_bmad`。
@@ -89,4 +112,4 @@ on_complete = "Run the bmad-max-kanban skill to refresh kanban.md in the project
 
 ## 汇报
 
-用简体中文，简短列出：git（新建/已存在）、两组 skills 各装了几个、bmad-max-kanban 是否装上、三个覆盖文件（新建/更新）、bmad setup 结果（是否 current）。提醒：`bmad-build` 的 `route=oneshot` 小改动不派实现子代理，因此不受该设置影响；`bmad-build` 和 `bmad-retrospective` 跑完会自动刷新看板，Sofia 标 done、code review 之后需要时手动运行 `/bmad-max-kanban`；未做 `git commit`。
+用简体中文，简短列出：git（新建/已存在）、两组 skills 各装了几个、bmad-max-kanban 是否装上、三个覆盖文件（新建/更新）、术语区块写进了哪些文件（新建/追加/替换）、bmad setup 结果（是否 current）。提醒：`bmad-build` 的 `route=oneshot` 小改动不派实现子代理，因此不受该设置影响；`bmad-build` 和 `bmad-retrospective` 跑完会自动刷新看板，Sofia 标 done、code review 之后需要时手动运行 `/bmad-max-kanban`；未做 `git commit`。
