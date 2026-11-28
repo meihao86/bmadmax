@@ -1,8 +1,0 @@
-# 本地安装的 BMad 副本与配置，不公开
-.claude/
-.agents/
-_bmad/
-_bmad-output/
-skills-lock.json
-kanban.md
-__pycache__/

@@ -63,9 +63,3 @@ npx skills add meihao86/bmadmax/skills/bmadx/bmadx-install --list
 | 跳过 / 你来定 | AI 替你做的选择（含无人值守时），连同考虑过的选项和理由，记进项目记忆；看板「资料索引」单列「AI 代做的决定」 |
 | 记住：…… | 追加到项目记忆 `_bmad-output/.memlog.md`（BMad 的只追加日志格式），Claude Code、Codex、OpenCode、Antigravity 都能读写 |
 | 看待办 / 看板 | 运行 `bmadx-kanban`，暂缓、待办和项目记忆都会出现在 `kanban.md` 里 |
-
-## 开发
-
-```bash
-uv run --with pytest --with pyyaml pytest tests/
-```
