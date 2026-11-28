@@ -62,10 +62,34 @@
 - 补充价格模块单测（owner: 我） · epic-pricing 复盘结论：Accepted-with-open-items · [retrospective:7](…)
 - 测试环境挂了，等运维（站会 11-27） · [standup-1127.md:7](…)
 
+## 五、资料索引
+
+### 架构决策（ADR）
+- [选用 Postgres 作为主库](docs/decisions/adr-database.md) · accepted · 2026-11-21
+
+### 决策记录
+- [选用 Postgres](…/decision-db.md) · final · 2026-11-21
+
+### 研究文档
+- [支付渠道调研](…/research-payments/research-payments.md) · 2026-11-18
+
+### 实现笔记（按专项）
+- [1.1] Pricing scaffold · built · 6 条 · [查看](…/story-pricing-scaffold-plan.md#L40)
+
+### 讨论组记忆
+- installed（默认讨论组）· 23 条 · 2026-11-26 · [查看](_bmad-output/party-mode/memories/installed/.memlog.md)
+
 ## 扫描提示
 
 - 工单树问题、`tickets.py` 报错、`warnings`、没设 active initiative 等，原样列出并说明影响
 ```
+
+### 资料索引的写法
+
+- 这一部分给人翻阅用：每条只写标题、链接和一两个关键信息（状态、日期、工单号），不摘录内容。
+- 每个小节按更新日期倒序；超过 10 条时只列最近 10 条，末尾写「另有 N 份」并链接到所在文件夹。
+- 实现笔记只列有内容的 plan；已完成的工单也列，方便日后回查。
+- 不计入概览表。
 
 ## 计数口径
 

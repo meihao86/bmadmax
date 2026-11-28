@@ -36,7 +36,7 @@
 | 字段 | 来源 | 怎么用 |
 |---|---|---|
 | `notes` | initiative / epic / story / bug / spike 文件的 `## Notes` 段 | `Open question`、`Assumption`、`Unknown`、`Parked`、`Source conflict` 是待澄清；`Decision`、`Dropped` 是历史，只取最近 5 条 `Decision` 作参考；`Waits on` 说明等待原因 |
-| `memlog` | `.memlog.md`，Sofia 和 `bmad-facilitate` 写的只追加日志 | `question`、`assumption` 要判断是否已被后续条目回答；`decision` 作历史参考 |
+| `memlog` | `.memlog.md`，Sofia 和 `bmad-facilitate` 等写的只追加日志；研究文档（`research-*`）和讨论组（`party-mode`）的 memlog 不扫 | `question`、`assumption` 要判断是否已被后续条目回答；`decision` 作历史参考 |
 | `plan_reviews` | plan 里 `## Code Review` 下未勾选的项 | `Decision` 是等用户拍板的评审发现，`Patch` 是还没修的问题 |
 | `plan_open_questions` | plan 的 `## Open Questions` 段 | 构建前要用户回答的问题 |
 | `decision_records` | `decision-record` 模板写的决策文档 | 只列标题、状态和链接 |
@@ -60,4 +60,16 @@
 | `meetings` | `bmad-ingest` 生成的会议笔记：standup 的 `Blockers`、retrospective 的 `Actions agreed` / `Discussed, not agreed`、sprint-review 的 `New requests` / `Outcome`、discovery-workshop 的 `Open questions` / `Risks and concerns` |
 | `postmortems` | postmortem 文档的 `Action items` |
 
-每条素材都带 `file` 和 `line`，看板上用它们做来源链接。
+## 五、资料索引
+
+历史和知识类文档，不算待办，只列标题和链接方便查看。
+
+| 字段 | 来源 |
+|---|---|
+| `index.adrs`（顶层） | 全仓库的 `adr-*.md` 架构决策记录：`bmad-retrospective` 或 `bmad-deep-recon` 提议、用户批准后写在相关代码旁边，全局性的在 `docs/decisions/`。带 `title`、`status`、`updated` |
+| `index.party_memories`（顶层） | `bmad-party-mode` 每个讨论组一份的记忆，默认在 `{output_folder}/party-mode/memories/<讨论组>/.memlog.md`。带讨论组名 `party`、条目数 `entries`、`updated`；不参与待办扫描 |
+| `items.research` | `bmad-deep-recon` 的研究文档 `research-*`，带 `title`、`updated` |
+| `items.plan_notes` | 每份 plan 的 `## Implementation Notes`：实现时做的决定、改过的文件、遇到的意外。带 `ticket`、`status`、条目数 `entries`、段落起始 `line`、`updated` |
+| `items.decision_records` | 也列进索引（二里已有的最近决策不重复展开） |
+
+每条素材都带 `file`（以及多数带 `line`），看板上用它们做来源链接。

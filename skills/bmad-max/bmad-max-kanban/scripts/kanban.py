@@ -35,6 +35,8 @@ REVIEW_OPEN_RE = re.compile(r"^\s*-\s+\[ \]\s+\[Review\]\[(\w+)\]\s*(.*)$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
 COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 TICKET_TYPES = {"initiative", "epic", "story", "bug", "spike"}
+ADR_RE = re.compile(r"^adr-.+\.md$")
+SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "_bmad", ".claude", ".agents", "dist", "build", "__pycache__"}
 
 # 由文档 frontmatter 的 template 字段决定摘哪几段（bmad-ingest 会议笔记与方法模块文档模板）
 TEMPLATE_SECTIONS = {
@@ -204,11 +206,26 @@ def board(nxt: dict, st: dict, plans: dict) -> dict:
     return {"columns": cols, "counts": counts, "issues": issues}
 
 
+def doc_title(fm: dict, lines: list[str], fallback: str) -> str:
+    if fm.get("title"):
+        return str(fm["title"])
+    for ln in lines:
+        m = HEADING_RE.match(ln)
+        if m and len(m.group(1)) == 1:
+            return m.group(2)
+    return fallback
+
+
+def mtime_date(p: Path) -> str:
+    return dt.datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d")
+
+
 def collect(root: Path, files: list[Path]) -> dict:
     """扫描一组 markdown 文件，按类别收集待澄清、暂缓、复盘等素材。"""
     out = {k: [] for k in ("notes", "memlog", "plan_reviews", "plan_open_questions", "plan_deferred",
                            "deferred_work", "architecture_deferred", "prd", "walkthrough",
-                           "epic_retrospectives", "meetings", "postmortems", "decision_records")}
+                           "epic_retrospectives", "meetings", "postmortems", "decision_records",
+                           "research", "plan_notes")}
     for p in sorted(files):
         try:
             text = p.read_text(encoding="utf-8", errors="replace")
@@ -219,7 +236,12 @@ def collect(root: Path, files: list[Path]) -> dict:
         f = rel(root, p)
         name = p.name
 
+        if "party-mode" in p.parts:  # 讨论组记忆只进资料索引，不当待办扫
+            continue
+
         if name.endswith(".memlog.md"):
+            if p.parent.name.startswith("research-"):  # 研究过程的问题由研究报告回答，不算待办
+                continue
             for i, ln in enumerate(lines, 1):
                 m = MEMLOG_RE.match(ln)
                 if m:
@@ -249,6 +271,11 @@ def collect(root: Path, files: list[Path]) -> dict:
                 out["plan_open_questions"].append({**sec, "file": f})
             for item in fm.get("deferred") or []:
                 out["plan_deferred"].append({"item": item, "file": f, "plan_status": fm.get("status", "")})
+            for sec in sections(lines, ["Implementation Notes"], body):
+                out["plan_notes"].append({"title": fm.get("title", ""), "ticket": str(fm.get("ticket", "")),
+                                          "status": fm.get("status", ""), "line": sec["line"],
+                                          "entries": sum(1 for ln in sec["text"].splitlines() if ln.strip()),
+                                          "updated": mtime_date(p), "file": f})
             continue
 
         if name.endswith("-retrospective.md") and p.parent.name.startswith("epic-"):
@@ -281,6 +308,10 @@ def collect(root: Path, files: list[Path]) -> dict:
             continue
 
         folder = p.parent.name
+        if (folder.startswith("research-") and name == f"{folder}.md") or \
+                (name.startswith("research-") and not folder.startswith("research-")):
+            out["research"].append({"title": doc_title(fm, lines, p.stem), "updated": mtime_date(p), "file": f})
+            continue
         if folder.startswith("architecture-") and name == f"{folder}.md":
             for sec in sections(lines, ["Deferred"], body):
                 out["architecture_deferred"].append({**sec, "file": f})
@@ -323,6 +354,56 @@ def pitfalls(root: Path) -> dict | None:
     return None
 
 
+def find_adrs(root: Path) -> list[dict]:
+    """全仓库找 adr-*.md：放在相关代码旁边，或 docs/decisions/ 下。"""
+    paths: list[Path] = []
+    if (root / ".git").exists():
+        r = subprocess.run(["git", "-C", str(root), "ls-files", "--cached", "--others", "--exclude-standard"],
+                           capture_output=True, text=True, encoding="utf-8", check=False)
+        if r.returncode == 0:
+            paths = [root / ln for ln in r.stdout.splitlines() if ADR_RE.match(Path(ln).name)]
+    if not paths:
+        paths = [p for p in root.rglob("adr-*.md") if not SKIP_DIRS.intersection(p.relative_to(root).parts)]
+    out = []
+    for p in sorted(set(paths)):
+        if not p.is_file():
+            continue
+        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        fm, body = split_frontmatter("\n".join(lines))
+        status = str(fm.get("status", ""))
+        if not status:
+            sec = sections(lines, ["Status"], body)
+            status = sec[0]["text"].splitlines()[0][:40] if sec else ""
+        out.append({"title": doc_title(fm, lines, p.stem), "status": status, "updated": mtime_date(p),
+                    "file": rel(root, p)})
+    return out
+
+
+def party_memories(root: Path, out_dir: Path) -> list[dict]:
+    """bmad-party-mode 的讨论组记忆：默认在 {output_folder}/party-mode/memories/<讨论组>/.memlog.md。"""
+    base = out_dir / "party-mode" / "memories"
+    for skills in (root / ".claude/skills", root / ".agents/skills"):
+        skill = skills / "bmad-party-mode"
+        if skill.is_dir():
+            r = subprocess.run(["uv", "run", "-q", str(root / "_bmad/scripts/resolve_customization.py"),
+                                "--skill", str(skill), "--project-root", str(root), "--key", "workflow.memory_dir"],
+                               capture_output=True, text=True, encoding="utf-8", check=False)
+            try:
+                val = json.loads(r.stdout).get("workflow.memory_dir") or ""
+            except (json.JSONDecodeError, AttributeError):
+                val = ""
+            if val:
+                val = val.replace("{output_folder}", str(out_dir)).replace("{project-root}", str(root))
+                base = Path(val) if Path(val).is_absolute() else root / val
+            break
+    out = []
+    if base.is_dir():
+        for m in sorted(base.glob("*/.memlog.md")):
+            n = sum(1 for ln in m.read_text(encoding="utf-8", errors="replace").splitlines() if ln.startswith("- "))
+            out.append({"party": m.parent.name, "entries": n, "updated": mtime_date(m), "file": rel(root, m)})
+    return out
+
+
 def cmd_scan(args) -> None:
     root = find_root(args.project_root)
     cfg = load_config(root)
@@ -337,6 +418,7 @@ def cmd_scan(args) -> None:
         "initiatives": [],
         "unassigned": None,
         "pitfalls": pitfalls(root),
+        "index": {"adrs": find_adrs(root), "party_memories": []},
         "warnings": [],
     }
     if not out_dir.is_dir():
@@ -344,6 +426,7 @@ def cmd_scan(args) -> None:
         print(json.dumps(result, ensure_ascii=False, indent=1))
         return
 
+    result["index"]["party_memories"] = party_memories(root, out_dir)
     inits = sorted(d for d in out_dir.iterdir() if d.is_dir() and d.name.startswith("initiative-"))
     if args.initiative:
         want = args.initiative if args.initiative.startswith("initiative-") else f"initiative-{args.initiative}"
