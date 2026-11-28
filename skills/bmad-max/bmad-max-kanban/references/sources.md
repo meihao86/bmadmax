@@ -1,0 +1,63 @@
+# 扫描来源与字段
+
+`kanban.py scan` 输出的 JSON 结构，以及每个字段在 BMad 里对应什么。路径都相对项目根目录；`output_folder` 默认是 `_bmad-output`。
+
+## 顶层
+
+| 字段 | 含义 |
+|---|---|
+| `project_name` / `active_initiative` | 来自 BMad 配置；`active_initiative` 是个人设置，可能为空 |
+| `initiatives[]` | `output_folder` 下每个 `initiative-*` 文件夹，active 的排第一 |
+| `unassigned` | 不属于任何 initiative 的内容：`backlog/` 工单，以及 `output_folder` 根目录的文件（没设 initiative 时写进去的） |
+| `pitfalls` | 项目根目录 `AGENTS.md`（或 `CLAUDE.md`）里标题含 pitfall 的段落，`bmad-project-context` 维护 |
+| `warnings` | 产出目录不存在、active initiative 文件夹不存在等 |
+
+## 一、进度（`board`）
+
+来自 `_bmad/method/scripts/tickets.py` 的 `next` 和 `status`。单张工单的状态以 plan 文件（`*-plan.md`）的 `status` 为准：`draft` → `ready-for-dev` → `in-progress` → `in-review` → `built` → `done`，另有 `blocked`、`dropped`。构建最多推进到 `built`，`done` 只能由用户标。
+
+| 字段 | 看板列 |
+|---|---|
+| `columns.blocked` | 阻塞。`unknown` 是要用户回答的问题，`waiting_on` 是没满足的前置，`blocked_reason` 是阻塞原因 |
+| `columns.to_accept` | 已构建待验收（`built`），等用户看过后对 Sofia 说 "mark story X done" |
+| `columns.in_progress` | 进行中（含 `in-review`） |
+| `columns.ready_to_start` | 待开工，按构建顺序 |
+| `columns.ready_to_refine` | 待细化：bug、没有 epic 的工单、标了 `refine = true` 的条目 |
+| `columns.unrefined_epics` | `refined: false` 的 epic，要先找 Sofia 细化 |
+| `columns.recent_done` | 最近完成（按 plan 文件修改时间，最多 5 条） |
+| `counts` | 各列数量，另有 `done`、`dropped`、`total` |
+| `issues` | 工单树本身的问题：`unpinned_after`、`undeclared_after`、`order_conflict`（顺序冲突）、`problems`（孤立 plan、未知状态）、`drift` |
+| `unsliced: true` | 还没有 `tickets/tickets.toml`，initiative 尚未切分 |
+| `parent: true` | 父 initiative，下面挂子 initiative（`initiatives`），子 initiative 各自也会作为一项出现 |
+| `error` | `tickets.py` 报错，原样放进扫描提示 |
+
+## 二、待澄清与注意（`items`）
+
+| 字段 | 来源 | 怎么用 |
+|---|---|---|
+| `notes` | initiative / epic / story / bug / spike 文件的 `## Notes` 段 | `Open question`、`Assumption`、`Unknown`、`Parked`、`Source conflict` 是待澄清；`Decision`、`Dropped` 是历史，只取最近 5 条 `Decision` 作参考；`Waits on` 说明等待原因 |
+| `memlog` | `.memlog.md`，Sofia 和 `bmad-facilitate` 写的只追加日志 | `question`、`assumption` 要判断是否已被后续条目回答；`decision` 作历史参考 |
+| `plan_reviews` | plan 里 `## Code Review` 下未勾选的项 | `Decision` 是等用户拍板的评审发现，`Patch` 是还没修的问题 |
+| `plan_open_questions` | plan 的 `## Open Questions` 段 | 构建前要用户回答的问题 |
+| `decision_records` | `decision-record` 模板写的决策文档 | 只列标题、状态和链接 |
+| `pitfalls`（顶层） | `AGENTS.md` 的 Known pitfalls | 只给条数和链接，不展开 |
+
+## 三、暂缓（`items`）
+
+| 字段 | 来源 |
+|---|---|
+| `deferred_work` | `deferred-work.md`：`bmad-build` 拆分出去的目标、`bmad-code-review` 推迟的发现 |
+| `plan_deferred` | plan frontmatter 的 `deferred:`，`bmad-build-auto` 推迟的发现 |
+| `architecture_deferred` | `architecture-*/` 架构文档的 `## Deferred` 段 |
+| `prd` | `prd-*/` 的 `Non-goals`、`MVP scope`、`Decisions`、`Open questions` 段：明确不做的、推迟到后续版本的、推迟决定的；其中 `Open questions` 归入待澄清 |
+| `walkthrough` | `walkthrough-*-log.md` 里 `Open:` 行和处理结果含 deferred / open 的 `Result:` 行；同一发现以最后一条为准 |
+
+## 四、复盘遗留（`items`）
+
+| 字段 | 来源 |
+|---|---|
+| `epic_retrospectives` | `epic-*/epic-*-retrospective.md` 的 `Action items` 和验收结论段，`bmad-retrospective` 写 |
+| `meetings` | `bmad-ingest` 生成的会议笔记：standup 的 `Blockers`、retrospective 的 `Actions agreed` / `Discussed, not agreed`、sprint-review 的 `New requests` / `Outcome`、discovery-workshop 的 `Open questions` / `Risks and concerns` |
+| `postmortems` | postmortem 文档的 `Action items` |
+
+每条素材都带 `file` 和 `line`，看板上用它们做来源链接。

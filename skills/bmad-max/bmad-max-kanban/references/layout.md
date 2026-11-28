@@ -1,0 +1,77 @@
+# 看板正文结构
+
+脚本会自动加上标题、「我的备注」手写区、AUTO 标记和生成时间。你只写下面这部分正文。
+
+## 通用规则
+
+- 每条一行：`- [ref] 标题 · 关键信息 · [来源](文件路径#L行号)`。来源链接用相对项目根目录的路径。
+- 某一节或某一列没有内容就整节省略，不写「无」。全部为空时只写概览和一句「暂无待办」。
+- 多个 initiative 时，一到四部分都按 initiative 分小节（`### initiative-xxx`），顺序与概览表一致；`done` 或 `dropped` 的 initiative 只在概览里占一行，不展开。父 initiative 在概览里把子 initiative 缩进列在它下面，按 `tickets.py` 给出的构建顺序。
+- 「未归属」放在每部分最后，作为单独一个小节。
+- 只有一个 initiative 且没有未归属内容时，不分小节。
+
+## 结构
+
+```markdown
+## 概览
+
+| initiative | 阻塞 | 待验收 | 进行中 | 待开工 | 待细化 | 待澄清 | 暂缓 | 复盘遗留 |
+|---|---|---|---|---|---|---|---|---|
+| ★ initiative-checkout | 1 | 1 | 0 | 1 | 2 | 4 | 5 | 1 |
+| initiative-search（未切分） | – | – | – | – | – | 0 | 0 | 0 |
+| 未归属 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 1 |
+
+★ 为当前 active initiative。
+
+## 一、进度
+
+### 阻塞
+- [1.3] Tax rules · 待回答：税率按省还是按城市？
+
+### 已构建待验收
+- [1.1] Pricing scaffold · 看过后对 Sofia 说 "mark story 1.1 done" · [plan](…)
+
+### 进行中
+### 待开工
+### 待细化
+- [1.4] Rounding bug（bug）
+- epic-cart 尚未细化 · 找 Sofia 说 "refine the cart epic"
+
+### 最近完成
+- [1.5] Old done one
+
+## 二、待澄清与注意
+
+### 待澄清
+- Open question：是否需要发票功能？财务在等 · [initiative-checkout.md:14](…)
+- 评审待决：价格精度用 Decimal 还是分？ · [plan:19](…)
+
+### 最近决策
+- 2026-11-20 先做网页端，App 延后 · [initiative-checkout.md:15](…)
+
+### 注意事项
+- Known pitfalls 2 条 → [AGENTS.md](AGENTS.md#L3)
+
+## 三、暂缓
+
+- 支持多币种（build 拆分） · [deferred-work.md:1](…)
+- 缓存方案：等流量数据再定（架构） · [architecture-checkout.md:7](…)
+
+## 四、复盘遗留
+
+- 补充价格模块单测（owner: 我） · epic-pricing 复盘结论：Accepted-with-open-items · [retrospective:7](…)
+- 测试环境挂了，等运维（站会 11-27） · [standup-1127.md:7](…)
+
+## 扫描提示
+
+- 工单树问题、`tickets.py` 报错、`warnings`、没设 active initiative 等，原样列出并说明影响
+```
+
+## 计数口径
+
+- 阻塞、待验收、进行中、待开工：对应 `counts` 里的 `blocked`、`to_accept`、`in_progress`、`ready_to_start`。
+- 待细化：`ready_to_refine` + `unrefined_epics`。
+- 待澄清：经你判断后仍然开着的 Open question、Assumption、Unknown、Parked、Source conflict、memlog 的 question / assumption、plan 的 `Decision` 评审项和 Open Questions、PRD 的 Open questions。
+- 暂缓：去重后的 deferred-work、plan deferred、架构 Deferred、PRD 推迟项、走查遗留。
+- 未修的 `Patch` 评审项不单独计数，缩进列在对应工单下面（通常在「已构建待验收」里），提醒验收前处理。
+- 复盘遗留：没落实的复盘行动项、会议笔记里的阻塞和行动项、postmortem 行动项。
