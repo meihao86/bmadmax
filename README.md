@@ -11,7 +11,7 @@
 `/bmadx-install` 会依次：
 
 - 初始化 git（已是仓库就跳过）
-- 安装 BMad 的 core-tools 与 method
+- 安装 BMad 的 core-tools 与 method（装当时的最新版，不锁定；版本和 bmadx 已验证的 6.13 不一致时提醒你）
 - 把 bmadx 模块（模块记录 `bmod-bmadx`、`bmadx-kanban`、`bmadx-release`）装进项目
 - 把实现子代理固定为 sonnet 模型、medium 思考程度
 - 让 `bmad-build` 与 `bmad-retrospective` 完成后自动刷新看板

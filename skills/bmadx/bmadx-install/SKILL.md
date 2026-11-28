@@ -35,6 +35,8 @@ npx skills add bmad-code-org/BMAD-METHOD/skills/method --skill '*' --agent claud
 
 成功的判断：输出含 `Installed N skills`，或输出表明这些 skills 已安装、已是最新（重装时常见）。拿不准时，看 `.claude/skills/` 下是否已有对应技能（core-tools 有 `bmad`，method 有 `bmad-agent-po`）。
 
+这两条命令不指定版本，装的是 BMad 仓库 main 分支当时的最新版。装完检查版本：读技能目录里 `bmod-core-tools/bmod.toml` 和 `bmod-method/bmod.toml` 的 `[bmod] version`。bmadx 已验证的 BMad 版本是 **6.13**（6.13.0-next）。主版本号和次版本号都是 6.13 时算一致（`-next` 等后缀和修订号不管）；不一致或读不到时不要停，继续往下装，在汇报里提醒：「BMad 版本是 X，bmadx 只在 6.13 上验证过；看板解析、完成钩子可能不准，发现问题请反馈」。
+
 ## 3. 安装 bmadx 模块
 
 bmadx 是一个 BMad 模块：模块记录 `bmod-bmadx`（BMad 靠它识别模块、检查更新、在帮助里推荐），加上 bmadx-kanban 和 bmadx-release 两个技能。下面三条命令分别执行：
@@ -152,7 +154,7 @@ bmad setup 完成后，按项目情况决定是否运行 `bmad-project-context`�
 
 汇报字段：
 - git：新建还是已存在
-- 两组 BMad skills 各装了几个（或已是最新）
+- 两组 BMad skills 各装了几个（或已是最新），以及 core-tools、method 的版本号；和已验证的 6.13 不一致时附上第 2 步的提醒
 - bmadx-kanban、bmadx-release 是否装上
 - 三个覆盖文件：各自新建、更新还是因冲突未改
 - `AGENTS.md` 术语区块：新建、追加、替换，还是因标记不成对未改
