@@ -1,4 +1,4 @@
-"""bmad-max-kanban 扫描脚本的单元测试。
+"""bmadx-kanban 扫描脚本的单元测试。
 
 运行：uv run --with pytest --with pyyaml pytest tests/
 """
@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-SCRIPT = Path(__file__).resolve().parents[1] / "skills/bmad-max/bmad-max-kanban/scripts/kanban.py"
+SCRIPT = Path(__file__).resolve().parents[1] / "skills/bmadx/bmadx-kanban/scripts/kanban.py"
 spec = importlib.util.spec_from_file_location("kanban", SCRIPT)
 kanban = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(kanban)

@@ -3,7 +3,7 @@
 # requires-python = ">=3.11"
 # dependencies = ["pyyaml>=6.0.2,<7"]
 # ///
-"""bmad-max-kanban：扫描 BMad 项目的进度、待澄清、暂缓与复盘遗留，并维护根目录 kanban.md。
+"""bmadx-kanban：扫描 BMad 项目的进度、待澄清、暂缓与复盘遗留，并维护根目录 kanban.md。
 
   scan  [--initiative <名称>]   只读扫描，向 stdout 输出一个 JSON
   write --block <文件|->         把看板正文写进 kanban.md 的 AUTO 区，手写区原样保留
@@ -947,8 +947,8 @@ def cmd_write(args) -> None:
     if BEGIN in block or END in block:
         fail("看板正文里不能包含 AUTO 标记；未做任何改动")
     ts = dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
-    auto = (f"{BEGIN} · 以下内容由 bmad-max-kanban 每次整体重写，请勿手改 -->\n"
-            f"> 生成于 {ts}，来源 `/bmad-max-kanban`。改状态请找 Sofia（bmad-agent-po），改完重新生成。\n\n"
+    auto = (f"{BEGIN} · 以下内容由 bmadx-kanban 每次整体重写，请勿手改 -->\n"
+            f"> 生成于 {ts}，来源 `/bmadx-kanban`。改状态请找 Sofia（bmad-agent-po），改完重新生成。\n\n"
             f"{block}\n{END} -->")
     path = root / "kanban.md"
     with locked(root):

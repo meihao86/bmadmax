@@ -1,17 +1,17 @@
 ---
-name: bmad-max-release
-description: 手动定版发版：汇总上次发版以来可发布的改动，建议版本号，经用户确认后写入 CHANGELOG.md、更新版本号、本地提交并打 tag（不 push）。只在用户输入 /bmad-max-release 时使用。
+name: bmadx-release
+description: 手动定版发版：汇总上次发版以来可发布的改动，建议版本号，经用户确认后写入 CHANGELOG.md、更新版本号、本地提交并打 tag（不 push）。只在用户输入 /bmadx-release 时使用。
 disable-model-invocation: true
 ---
 
-# bmad-max-release
+# bmadx-release
 
 把上一个版本 tag 以来可发布的改动定成一个新版本。待发布内容和看板「六、待发布」来自同一份扫描数据。
 
 ## 规则
 
 - **只在用户亲自触发、且有人在场时运行**：无人值守时不运行，说明原因后结束。
-- **前置依赖**：`uv`、git 仓库，以及装在本技能旁边（同级文件夹）的看板脚本 `{skill-root}/../bmad-max-kanban/scripts/kanban.py`（`{skill-root}` 是本技能所在文件夹）。缺任何一项就如实说明并停下；缺看板脚本时请用户重跑 `/bmad-max-install`。
+- **前置依赖**：`uv`、git 仓库，以及装在本技能旁边（同级文件夹）的看板脚本 `{skill-root}/../bmadx-kanban/scripts/kanban.py`（`{skill-root}` 是本技能所在文件夹）。缺任何一项就如实说明并停下；缺看板脚本时请用户重跑 `/bmadx-install`。
 - **确认之前不写任何文件**：第 1 到 5 步只读；用户在第 5 步明确同意后，第 6 步才写入、提交、打 tag。
 - **不 push、不建 GitHub Release**：最后给出命令，由用户决定。
 - **如实**：changelog 的每一条都要对应扫描结果里的一个 plan 或提交，不编造，不漏报破坏性变更。
@@ -20,10 +20,10 @@ disable-model-invocation: true
 ## 1. 收集改动
 
 ```bash
-uv run "{skill-root}/../bmad-max-kanban/scripts/kanban.py" scan
+uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" scan
 ```
 
-读输出里的 `unreleased`（字段含义见 bmad-max-kanban 的 `references/sources.md` 第六部分）：
+读输出里的 `unreleased`（字段含义见 bmadx-kanban 的 `references/sources.md` 第六部分）：
 
 - 有 `error`：原样转述，停下。`warnings` 不为空时告诉用户。
 - `count` 为 0 且 `breaking` 为空：告诉用户上次发版以来没有可发布的改动，停下。
@@ -96,7 +96,7 @@ uv run "{skill-root}/../bmad-max-kanban/scripts/kanban.py" scan
 3. `git add` 这些文件，提交（提交信息见第 5 步）。
 4. 把 changelog 段落写进一个临时文件，运行 `git tag -a <tag> --cleanup=verbatim -F <临时文件>`。必须带 `--cleanup=verbatim`：默认会删掉以 `#` 开头的行，版本标题和分类标题就没了。
 5. 运行 `git show --stat <tag>` 确认 tag 指向刚才的提交、说明完整。
-6. 运行看板刷新（bmad-max-kanban 技能，或 `kanban.py scan` 后 `write`），让「六、待发布」清空。
+6. 运行看板刷新（bmadx-kanban 技能，或 `kanban.py scan` 后 `write`），让「六、待发布」清空。
 
 任何一步失败就停下，说明已经做了哪几步、当前状态；不要用 `reset --hard` 之类的破坏性操作回滚，由用户决定怎么处理。
 

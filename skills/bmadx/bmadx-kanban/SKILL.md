@@ -1,9 +1,9 @@
 ---
-name: bmad-max-kanban
-description: 汇总 BMad 项目的进度、待澄清、注意事项、暂缓事项和复盘遗留，并附：上次发版以来的待发布改动（changelog 草稿），以及 ADR、研究文档、实现笔记、讨论组记忆、项目记忆和 Claude Code 本机记忆的资料索引，生成或刷新项目根目录的 kanban.md 看板（只读，不改任何工单）。用户输入 /bmad-max-kanban，或说「看板」「刷新看板」「kanban」「待办都有什么」时使用；后面跟一个 initiative 名称时只看那一个。
+name: bmadx-kanban
+description: 汇总 BMad 项目的进度、待澄清、注意事项、暂缓事项和复盘遗留，并附：上次发版以来的待发布改动（changelog 草稿），以及 ADR、研究文档、实现笔记、讨论组记忆、项目记忆和 Claude Code 本机记忆的资料索引，生成或刷新项目根目录的 kanban.md 看板（只读，不改任何工单）。用户输入 /bmadx-kanban，或说「看板」「刷新看板」「kanban」「待办都有什么」时使用；后面跟一个 initiative 名称时只看那一个。
 ---
 
-# bmad-max-kanban
+# bmadx-kanban
 
 把散落在 BMad 产出里的待办汇总成一页 `kanban.md`，放在项目根目录。
 

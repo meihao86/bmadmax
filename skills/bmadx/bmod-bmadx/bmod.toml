@@ -1,0 +1,13 @@
+[bmod]
+code = "bmadx"
+version = "0.1.0"
+update_source = "github:meihao86/bmadmax/skills/bmadx"
+skills = ["bmadx-kanban", "bmadx-release"]
+required_skills = [
+  { skill = "bmad", version = "6.13.0", source = "github:bmad-code-org/BMAD-METHOD/skills/core-tools" },
+  { skill = "bmad-agent-po", version = "6.13.0", source = "github:bmad-code-org/BMAD-METHOD/skills/method" },
+]
+pre_install_message = ""
+post_install_message = """bmadx 已安装。
+/bmadx-kanban 汇总进度、待澄清、暂缓、复盘遗留和待发布改动到项目根目录的 kanban.md；/bmadx-release 手动发版。
+完成后自动刷新看板、中文术语约定这些项目级设置由全局的 /bmadx-install 写入。"""

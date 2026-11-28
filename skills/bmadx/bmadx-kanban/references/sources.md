@@ -75,7 +75,7 @@
 |---|---|
 | `index.adrs` | 全仓库的 `adr-*.md` 架构决策记录：`bmad-retrospective` 或 `bmad-deep-recon` 提议、用户批准后写在相关代码旁边，全局性的在 `docs/decisions/`。带 `title`、`status`、`updated` |
 | `index.party_memories` | `bmad-party-mode` 每个讨论组一份的记忆，默认在 `{output_folder}/party-mode/memories/<讨论组>/.memlog.md`。带讨论组名 `party`、条目数 `entries`、`updated`；不参与待办扫描 |
-| `index.project_memory` | 项目记忆 `{output_folder}/.memlog.md`：用户说「记住：……」时写入（bmad-max-install 的术语约定），各 agent 共用。带 `count`、`updated` 和全部条目 `entries`（`kind`、`by`、`text`、`line`；`by` 是标签里 `by` 后面的作者，`ai` 表示 AI 替用户做的选择或记下的跳过问题）；没有这个文件时为 null。它不进 `items.memlog`，其中的 `question`、`assumption` 由你判断是否仍开着，开着的放进第二部分「待澄清」 |
+| `index.project_memory` | 项目记忆 `{output_folder}/.memlog.md`：用户说「记住：……」时写入（bmadx-install 的术语约定），各 agent 共用。带 `count`、`updated` 和全部条目 `entries`（`kind`、`by`、`text`、`line`；`by` 是标签里 `by` 后面的作者，`ai` 表示 AI 替用户做的选择或记下的跳过问题）；没有这个文件时为 null。它不进 `items.memlog`，其中的 `question`、`assumption` 由你判断是否仍开着，开着的放进第二部分「待澄清」 |
 | `index.claude_memory` | Claude Code 的本机自动记忆 `~/.claude/projects/<编码路径>/memory/`（设了 `CLAUDE_CONFIG_DIR` 时用它代替 `~/.claude`），按 git 仓库根、主工作树、项目根依次找，同一仓库的子目录和 worktree 共用一份。带 `dir` 和 `items`（`name`、`description`、`type`、`updated`、绝对路径 `file`）。找不到时为 null：没用过 Claude Code，或 Claude Code 改了路径编码规则（它不是公开接口）。Codex、OpenCode、Antigravity 的私有记忆不扫：Codex 的记忆所有项目混在一起且由它自动生成，OpenCode 没有内置记忆，Antigravity 的存放路径没有文档、各版本不一致 |
 | `items.research` | `bmad-deep-recon` 的研究文档 `research-*`，带 `title`、`updated` |
 | `items.plan_notes` | 每份 plan 的 `## Implementation Notes`：实现时做的决定、改过的文件、遇到的意外。带 `ticket`、`status`、条目数 `entries`、段落正文 `text`（过长时 `truncated: true`）、段落起始 `line`、`updated` |
@@ -83,7 +83,7 @@
 
 ## 六、待发布（`unreleased`）
 
-上一个版本 tag 以来、还没发布的改动，是下个版本 changelog 的草稿。`bmad-max-release` 发版时读的是同一份数据。
+上一个版本 tag 以来、还没发布的改动，是下个版本 changelog 的草稿。`bmadx-release` 发版时读的是同一份数据。
 
 | 字段 | 含义 |
 |---|---|
