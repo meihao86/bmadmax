@@ -36,20 +36,15 @@ npx skills add meihao86/bmadmax/skills/bmad-max/bmad-max-kanban --agent claude-c
 
 确认输出含 `Installed 1 skill` 后再继续。路径必须指到 `bmad-max-kanban` 这一层：指到 `skills/bmad-max` 会把 bmad-max-install 也装进项目。
 
-## 5. 固定实现子代理：模型 sonnet、思考程度 medium
+## 5. 写入项目级自定义
 
-BMAD 的 `bmad-build` 与 `bmad-build-auto` 都通过 `workflow.implementation_handoff` 派实现子代理。用项目级自定义覆盖它（字符串整体替换默认值）。
+用 BMAD 的项目级自定义覆盖默认值（字符串整体替换默认值）。在项目根创建（若不存在）`_bmad/custom/` 目录，写入下面 3 个文件。
 
-在项目根创建（若不存在）`_bmad/custom/` 目录，分别写入：
+### 5.1 固定实现子代理：模型 sonnet、思考程度 medium
 
-- `_bmad/custom/bmad-build.toml`
-- `_bmad/custom/bmad-build-auto.toml`
-
-两个文件内容相同：
+BMAD 的 `bmad-build` 与 `bmad-build-auto` 都通过 `workflow.implementation_handoff` 派实现子代理。下面这段 `implementation_handoff`（记为 HANDOFF）两个文件都要写：
 
 ```toml
-[workflow]
-
 implementation_handoff = """
 Launch a subagent with no prior conversation context. Call the Agent tool with `model: "sonnet"` and `effort: "medium"` (the user has explicitly asked for exactly these two settings; do not change them), with this prompt:
 
@@ -59,8 +54,27 @@ Launch a subagent with no prior conversation context. Call the Agent tool with `
 """
 ```
 
+### 5.2 完成后自动刷新看板
+
+`bmad-build` 与 `bmad-retrospective` 跑完后用 `workflow.on_complete` 刷新 `kanban.md`。这条记为 ON_COMPLETE：
+
+```toml
+on_complete = "Run the bmad-max-kanban skill to refresh kanban.md in the project root."
+```
+
+### 5.3 三个文件的内容
+
+| 文件 | `[workflow]` 下写入 |
+|---|---|
+| `_bmad/custom/bmad-build.toml` | HANDOFF + ON_COMPLETE |
+| `_bmad/custom/bmad-build-auto.toml` | 只写 HANDOFF |
+| `_bmad/custom/bmad-retrospective.toml` | 只写 ON_COMPLETE |
+
+每个文件以 `[workflow]` 开头，下面接对应的键。
+
 规则：
-- 目标文件已存在时先读，只增改 `implementation_handoff`，保留其它已有配置，不要整体覆盖。
+- 目标文件已存在时先读，只增改上表列出的键，保留其它已有配置，不要整体覆盖。已有的 `on_complete` 不是空值且不是上面这条时，不要覆盖，在汇报里说明，由用户决定怎么合并。
+- `bmad-build-auto` 不加 ON_COMPLETE：编排器常同时跑多个 `bmad-build-auto`，同时重写 `kanban.md` 会互相覆盖；批量跑完后手动运行 `/bmad-max-kanban`。
 - 不要动 `.claude/skills/` 里的 `customize.toml`（每次更新都会被覆盖）。
 - 审查子代理不在此设置：BMAD 规定它们必须与当前会话同模型档位。
 
@@ -70,9 +84,9 @@ Launch a subagent with no prior conversation context. Call the Agent tool with `
 
 规则：
 - 需要 `uv`；缺失就如实说明并停下，不要用其它方式写 `_bmad`。
-- setup 只会补充 `_bmad/scripts` 与配置，不会改动第 5 步写的 `_bmad/custom/*.toml`；完成后确认这两个文件仍在且内容未变。
+- setup 只会补充 `_bmad/scripts` 与配置，不会改动第 5 步写的 `_bmad/custom/*.toml`；完成后确认这三个文件仍在且内容未变。
 - setup 里的删除、迁移类操作仍须先问用户。
 
 ## 汇报
 
-用简体中文，简短列出：git（新建/已存在）、两组 skills 各装了几个、bmad-max-kanban 是否装上、两个覆盖文件（新建/更新）、bmad setup 结果（是否 current）。提醒：`bmad-build` 的 `route=oneshot` 小改动不派实现子代理，因此不受该设置影响；看板用 `/bmad-max-kanban` 生成；未做 `git commit`。
+用简体中文，简短列出：git（新建/已存在）、两组 skills 各装了几个、bmad-max-kanban 是否装上、三个覆盖文件（新建/更新）、bmad setup 结果（是否 current）。提醒：`bmad-build` 的 `route=oneshot` 小改动不派实现子代理，因此不受该设置影响；`bmad-build` 和 `bmad-retrospective` 跑完会自动刷新看板，Sofia 标 done、code review 之后需要时手动运行 `/bmad-max-kanban`；未做 `git commit`。
