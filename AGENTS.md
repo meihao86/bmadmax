@@ -18,7 +18,9 @@ BMad Method 的增强技能包，发布在 GitHub `meihao86/bmadmax`，用户用
 
 - 技能放在 `skills/bmad-max/<技能名>/`，不要放在仓库根目录：放在根目录时 `npx skills` 漏识别了 bmad-max。
 - 技能正文写简体中文；写给 BMad 的配置字符串（如 `on_complete` 的指令）、BMad 文件的字段名、状态值和行前缀保持英文。
-- 移动或改名技能目录时，同步修改 `skills/bmad-max/bmad-max-install/SKILL.md` 第 3 步和 `README.md` 里的 `meihao86/bmadmax/skills/bmad-max/...` 安装路径。bmad-max-release 按 `../bmad-max-kanban/scripts/kanban.py` 调用看板脚本，改 kanban 的目录名或 `unreleased` 输出时同步改 release 的 SKILL.md。
+- 移动或改名技能目录时，同步修改 `skills/bmad-max/bmad-max-install/SKILL.md` 第 3 步和 `README.md` 里的 `meihao86/bmadmax/skills/bmad-max/...` 安装路径。
+- bmad-max-release 按相对自身目录的 `../bmad-max-kanban/scripts/kanban.py` 调用看板脚本：改 kanban 的目录名或 `unreleased` 的字段时，同步改 release 的 SKILL.md 和 kanban 的 `references/sources.md`。
+- kanban 和 release 不能在 bmad-build 提交之后弄脏工作区：`bmad-build` 开始时要求工作区干净（`.claude/skills/bmad-build/step-01-clarify-and-route.md`），完成钩子在提交之后才跑。看板只能写被忽略的 `kanban.md` 和本地 `.git/info/exclude`。
 - BMad 升级后要重新核对两处依赖：kanban 按英文格式解析 BMad 文件，对照 `.claude/skills/bmad-agent-po/assets/ticket-template.md` 和 `.claude/skills/bmad-build/plan-template.md`；bmad-max-install 依赖 `implementation_handoff` 和 `on_complete` 这两个键，对照 `.claude/skills/bmad-build/customize.toml` 和 `.claude/skills/bmad-retrospective/customize.toml`。
 
 ## Known pitfalls

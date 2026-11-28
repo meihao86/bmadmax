@@ -46,11 +46,13 @@ SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "_bmad", ".claude", ".agen
              "__pycache__", "target", "coverage", ".next", ".cache"}
 
 SEMVER_TAG_RE = re.compile(r"^(v?)(\d+)\.(\d+)\.(\d+)$")
-CC_RE = re.compile(r"^(\w+)(?:\(([^)]*)\))?(!)?:\s*(.+)$")
+CC_RE = re.compile(r"^(\w+)(?:\(([^)]*)\))?(!)?[:：]\s*(.+)$")
+BREAKING_RE = re.compile(r"^BREAKING[ -]CHANGE[:：]", re.MULTILINE)
+REVERTS_RE = re.compile(r"This reverts commit ([0-9a-f]{7,40})")
 # 待发布条目分类：plan 的 type 与 Conventional Commits 的前缀
 PLAN_CATEGORY = {"feature": "added", "bugfix": "fixed", "refactor": "changed", "chore": "other"}
 COMMIT_CATEGORY = {"feat": "added", "fix": "fixed", "perf": "changed", "refactor": "changed", "revert": "removed",
-                   "security": "security"}
+                   "security": "security"}  # scope 为 security 的提交也归入 security
 CATEGORIES = ("added", "changed", "fixed", "removed", "security", "other")
 
 # 由文档 frontmatter 的 template 字段决定摘哪几段（bmad-ingest 会议笔记与方法模块文档模板）
@@ -300,7 +302,9 @@ def board(nxt: dict, st: dict, plans: dict) -> dict:
     drift = [r.get("ref") for r in rows if r.get("drift")]
     if drift:
         issues["drift"] = drift
-    out = {"columns": cols, "counts": counts, "issues": issues, "store": st.get("store", "repo")}
+    done_plans = sorted(plans[plan_key(r)]["path"] for r in done if plan_key(r) in plans)
+    out = {"columns": cols, "counts": counts, "issues": issues, "store": st.get("store", "repo"),
+           "done_plans": done_plans}
     if approx:
         out["approximate"] = nxt["error"]
     return out
@@ -509,31 +513,42 @@ def party_memories(root: Path, out_dir: Path) -> list[dict]:
 
 
 def parse_commit(subject: str, body: str = "") -> dict:
-    """按 Conventional Commits 解析提交标题，返回 {type, scope, breaking, description, category}。"""
-    m = CC_RE.match(subject.strip())
+    """按 Conventional Commits 解析提交，返回 {type, scope, breaking, description, category, reverts}。"""
+    subject = subject.strip()
+    breaking_footer = bool(BREAKING_RE.search(body))
+    reverts = (REVERTS_RE.search(body) or [None, ""])[1] if body else ""
+    rm = re.match(r'^Revert "(.+)"$', subject)
+    if rm:  # git revert 生成的默认标题
+        return {"type": "revert", "scope": "", "breaking": breaking_footer, "description": rm.group(1),
+                "category": "removed", "reverts": reverts}
+    m = CC_RE.match(subject)
     if not m:
-        return {"type": "", "scope": "", "breaking": False, "description": subject.strip(), "category": "other"}
-    ctype = m.group(1).lower()
-    breaking = bool(m.group(3)) or "BREAKING CHANGE" in body or "BREAKING-CHANGE" in body
-    return {"type": ctype, "scope": m.group(2) or "", "breaking": breaking, "description": m.group(4).strip(),
-            "category": COMMIT_CATEGORY.get(ctype, "other")}
+        return {"type": "", "scope": "", "breaking": breaking_footer, "description": subject, "category": "other",
+                "reverts": reverts}
+    ctype, scope = m.group(1).lower(), (m.group(2) or "")
+    category = "security" if scope.lower() == "security" else COMMIT_CATEGORY.get(ctype, "other")
+    return {"type": ctype, "scope": scope, "breaking": bool(m.group(3)) or breaking_footer,
+            "description": m.group(4).strip(), "category": category, "reverts": reverts}
 
 
-def suggest_bump(last_tag: str, entries: dict, breaking: list) -> tuple[str, str]:
-    """返回 (建议的升级级别, 建议的版本号)。没有可发布的改动时返回 ("", "")。"""
+def suggest_bump(last_tag: str, entries: dict, breaking: list, base: str = "") -> tuple[str, str]:
+    """返回 (建议的升级级别, 建议的版本号)。没有可发布的改动时返回 ("", "")。
+
+    没有 tag 时，以版本号文件里的版本（base）为起点；两者都没有时建议首个版本 0.1.0。"""
     if not breaking and not any(entries[c] for c in CATEGORIES if c != "other"):
         return "", ""
-    m = SEMVER_TAG_RE.match(last_tag or "")
-    prefix, major, minor, patch = (m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(4))) if m \
-        else ("v", 0, 0, 0)
+    m = SEMVER_TAG_RE.match(last_tag or "") or SEMVER_TAG_RE.match(base or "")
+    if m:
+        prefix = m.group(1) if last_tag else "v"
+        major, minor, patch = int(m.group(2)), int(m.group(3)), int(m.group(4))
     if breaking:
-        bump = "minor" if major == 0 else "major"  # 0.x 阶段破坏性改动只升中版本
+        bump = "minor" if m and major == 0 else "major"  # 0.x 阶段破坏性改动只升次版本号
     elif entries["added"]:
         bump = "minor"
     else:
         bump = "patch"
     if not m:
-        return bump, f"{prefix}0.1.0"
+        return (bump if bump != "major" else "minor"), "v0.1.0"
     if bump == "major":
         major, minor, patch = major + 1, 0, 0
     elif bump == "minor":
@@ -543,61 +558,183 @@ def suggest_bump(last_tag: str, entries: dict, breaking: list) -> tuple[str, str
     return bump, f"{prefix}{major}.{minor}.{patch}"
 
 
+class GitTimeout(Exception):
+    pass
+
+
 def git(root: Path, *args: str) -> str | None:
-    r = run(["git", "-C", str(root), *args])
-    return r.stdout if r is not None and r.returncode == 0 else None
+    """在项目根目录运行 git；失败返回 None，超时抛 GitTimeout。"""
+    r = run(["git", "-C", str(root), "-c", "core.quotePath=false", *args])
+    if r is None:
+        raise GitTimeout(" ".join(args[:2]))
+    return r.stdout if r.returncode == 0 else None
 
 
-def unreleased(root: Path, out_dir: Path) -> dict:
-    """上一个版本 tag 以来已验收（done）的 plan，加上不挂 plan 的提交，按类别分好，并建议下一个版本号。"""
-    if git(root, "rev-parse", "--show-toplevel") is None:
-        return {"error": "不是 git 仓库，无法确定上次发版"}
-    tags = git(root, "tag", "-l", "--sort=-v:refname") or ""
-    last_tag = next((t for t in tags.splitlines() if SEMVER_TAG_RE.match(t.strip())), "")
-    has_head = git(root, "rev-parse", "--verify", "HEAD") is not None
-    rng = f"{last_tag}..HEAD" if last_tag else "HEAD"
+def project_version(root: Path) -> tuple[str, str]:
+    """读项目版本号文件，返回 (版本号, 文件名)；找不到返回 ("", "")。"""
+    import tomllib
+    pj = root / "package.json"
+    if pj.is_file():
+        with contextlib.suppress(json.JSONDecodeError, OSError):
+            v = json.loads(read(pj)).get("version")
+            if v:
+                return str(v), "package.json"
+    for name, table in (("pyproject.toml", "project"), ("Cargo.toml", "package")):
+        p = root / name
+        if p.is_file():
+            with contextlib.suppress(tomllib.TOMLDecodeError, OSError):
+                data = tomllib.loads(read(p)).get(table, {})
+                if data.get("version"):
+                    return str(data["version"]), name
+    vf = root / "VERSION"
+    if vf.is_file():
+        v = read(vf).strip().splitlines()
+        if v and v[0].strip():
+            return v[0].strip(), "VERSION"
+    return "", ""
+
+
+def releasable(fm: dict, done_plans: set, f: str) -> bool:
+    """plan 是否算「可发布」：已验收（done，含外部看板同步来的），或不挂工单的 build 已构建完成。"""
+    status = fm.get("status", "")
+    if f in done_plans or status == "done":
+        return True
+    return not str(fm.get("ticket", "")).strip() and status in ("built", "done")
+
+
+def read_log(root: Path, rng: str) -> list[dict]:
+    """读取范围内的提交（只看项目目录），带文件变更与改名。路径相对项目根目录。"""
+    out = git(root, "log", rng, "--no-merges", "--relative", "-M", "--name-status",
+              "--format=%x1e%H%x1f%h%x1f%s%x1f%b%x1f", "--", ".") or ""
+    commits = []
+    for chunk in out.split("\x1e"):
+        if not chunk.strip():
+            continue
+        parts = chunk.split("\x1f")
+        if len(parts) < 5:
+            continue
+        files, renames = [], []
+        for ln in parts[4].splitlines():
+            cols = ln.split("\t")
+            if len(cols) >= 3 and cols[0].startswith(("R", "C")):
+                renames.append((cols[1], cols[2]))
+                files += [cols[1], cols[2]]
+            elif len(cols) >= 2:
+                files.append(cols[1])
+        commits.append({"sha": parts[0].strip(), "short": parts[1].strip(), "subject": parts[2], "body": parts[3],
+                        "files": files, "renames": renames})
+    return commits
+
+
+def unreleased(root: Path, out_dir: Path, done_plans: set | None = None) -> dict:
+    """上一个版本 tag（当前分支上可达的）以来的待发布改动，按类别分好，并建议下一个版本号。
+
+    plan 归属：在范围内有「实现提交」（同一提交里还改了产出目录外的文件）的可发布 plan 算本版；
+    范围内没有实现提交、但打 tag 时还不可发布的，标 shipped_earlier（代码已随上一版发出，本次补记）。"""
+    done_plans = done_plans or set()
+    warnings: list[str] = []
+    try:
+        if git(root, "rev-parse", "--show-toplevel") is None:
+            return {"error": "不是 git 仓库，无法确定上次发版"}
+        has_head = git(root, "rev-parse", "--verify", "HEAD") is not None
+        tags = (git(root, "tag", "--merged", "HEAD", "-l", "--sort=-v:refname") or "") if has_head else ""
+        last_tag = next((t.strip() for t in tags.splitlines() if SEMVER_TAG_RE.match(t.strip())), "")
+        rng = f"{last_tag}..HEAD" if last_tag else "HEAD"
+        commits = read_log(root, rng) if has_head else []
+        dirty = set((git(root, "ls-files", "-m", "-o", "--exclude-standard", "--", ".") or "").splitlines())
+    except GitTimeout as e:
+        return {"error": f"git 超时（{TIMEOUT} 秒）：{e}"}
+
+    out_rel = rel(root, out_dir).rstrip("/") + "/"
+
+    def in_out(x: str) -> bool:
+        return (x + "/").startswith(out_rel)
+
+    # 改名：把旧路径映射到当前路径（git log 新的在前，倒着处理）
+    to_now: dict[str, str] = {}
+    for c in reversed(commits):
+        for old, new in c["renames"]:
+            for k, v in list(to_now.items()):
+                if v == old:
+                    to_now[k] = new
+            to_now[old] = new
+
+    def now(x: str) -> str:
+        return to_now.get(x, x)
+
+    at_tag = {v: k for k, v in to_now.items()}
+
     entries: dict[str, list] = {c: [] for c in CATEGORIES}
     breaking: list[dict] = []
+    impl: dict[str, list] = {}
+    plain = []
+    for c in commits:
+        info = parse_commit(c["subject"], c["body"])
+        plans = {now(x) for x in c["files"] if in_out(x) and is_plan(Path(x))}
+        outside = [x for x in c["files"] if not in_out(x)]
+        if plans:
+            if outside:  # 实现提交：代码和 plan 一起提交（bmad-build 的做法）
+                for p in plans:
+                    impl.setdefault(p, []).append({**c, **info})
+            continue
+        if not outside:  # 只改了 BMad 产出（工单、标 done 等），不是对外的改动
+            continue
+        if info["type"] == "chore" and info["scope"] == "release":
+            continue
+        plain.append({**c, **info})
+
+    shas = {c["sha"] for c in plain}
+    reverted = {c["reverts"] for c in plain if c["reverts"] and c["reverts"] in shas}
+    for c in plain:
+        if c["sha"] in reverted or (c["reverts"] and c["reverts"] in reverted):
+            continue  # 范围内被撤销的改动和撤销它的提交一起去掉
+        item = {"source": "commit", "sha": c["short"], "title": c["description"], "type": c["type"],
+                "scope": c["scope"], "subject": c["subject"].strip(), "breaking": c["breaking"]}
+        entries[c["category"]].append(item)
+        if c["breaking"]:
+            breaking.append(item)
 
     for p in sorted(out_dir.rglob("*.md")) if out_dir.is_dir() else []:
         if not is_plan(p) or skipped(root, p):
             continue
-        fm, _ = split_frontmatter(read(p))
-        if fm.get("status") != "done":
-            continue
         f = rel(root, p)
-        if last_tag:  # 打 tag 时已经是 done 的 plan 属于之前的版本
-            old = git(root, "show", f"{last_tag}:{f}")
-            if old is not None and split_frontmatter(old)[0].get("status") == "done":
-                continue
-        cat = PLAN_CATEGORY.get(str(fm.get("type", "")).lower(), "changed")
-        entries[cat].append({"source": "plan", "title": str(fm.get("title", "")) or p.stem,
-                             "type": fm.get("type", ""), "ticket": str(fm.get("ticket", "")), "file": f})
+        fm, _ = split_frontmatter(read(p))
+        if not releasable(fm, done_plans, f):
+            continue
+        commits_for = impl.get(f, [])
+        flags = {}
+        if not commits_for and f not in dirty and last_tag:
+            try:
+                old = git(root, "show", f"{last_tag}:./{at_tag.get(f, f)}")
+            except GitTimeout:
+                warnings.append(f"读取 {f} 在 {last_tag} 时的状态超时，暂按未发布处理")
+                old = None
+            if old is not None and releasable(split_frontmatter(old)[0], set(), f):
+                continue  # 上一版已经包含
+            flags["shipped_earlier"] = True
+        elif commits_for and last_tag:
+            with contextlib.suppress(GitTimeout):
+                old = git(root, "show", f"{last_tag}:./{at_tag.get(f, f)}")
+                if old is not None and releasable(split_frontmatter(old)[0], set(), f):
+                    flags["rework"] = True  # 已发布的工单又有改动
+        ptype = str(fm.get("type", "")).lower()
+        cat = PLAN_CATEGORY.get(ptype, "changed")
+        if ptype not in PLAN_CATEGORY:
+            flags["type_unknown"] = ptype or "(空)"
+        is_breaking = any(c["breaking"] for c in commits_for)
+        item = {"source": "plan", "title": str(fm.get("title", "")) or p.stem, "type": fm.get("type", ""),
+                "ticket": str(fm.get("ticket", "")), "status": fm.get("status", ""), "file": f,
+                "commits": [c["short"] for c in commits_for], "breaking": is_breaking, **flags}
+        entries[cat].append(item)
+        if is_breaking:
+            breaking.append(item)
 
-    if has_head:
-        log = git(root, "log", rng, "--no-merges", "--name-only", "--format=%x1e%h%x1f%s%x1f%b%x1f") or ""
-        for chunk in log.split("\x1e"):
-            if not chunk.strip():
-                continue
-            parts = chunk.split("\x1f")
-            if len(parts) < 4:
-                continue
-            sha, subject, body, files = parts[0].strip(), parts[1], parts[2], parts[3].split()
-            if any(is_plan(Path(x)) for x in files):  # bmad-build 的提交，已由 plan 代表
-                continue
-            c = parse_commit(subject, body)
-            if c["type"] == "chore" and c["scope"] == "release":
-                continue
-            item = {"source": "commit", "sha": sha, "title": c["description"], "type": c["type"],
-                    "scope": c["scope"], "subject": subject.strip()}
-            entries[c["category"]].append(item)
-            if c["breaking"]:
-                breaking.append(item)
-
-    bump, version = suggest_bump(last_tag, entries, breaking)
-    return {"last_tag": last_tag, "range": rng if has_head else "", "entries": entries, "breaking": breaking,
+    base, base_file = ("", "") if last_tag else project_version(root)
+    bump, version = suggest_bump(last_tag, entries, breaking, base)
+    return {"last_tag": last_tag, "range": rng if has_head else "", "first_release": not last_tag,
+            "base_version": base, "base_version_file": base_file, "entries": entries, "breaking": breaking,
             "suggested_bump": bump, "suggested_version": version,
-            "count": sum(len(entries[c]) for c in CATEGORIES if c != "other")}
+            "count": sum(len(entries[c]) for c in CATEGORIES if c != "other"), "warnings": warnings}
 
 
 def scan_board(root: Path, folder: Path) -> dict:
@@ -623,13 +760,14 @@ def cmd_scan(args) -> None:
         "unassigned": None,
         "pitfalls": pitfalls(root),
         "index": {"adrs": find_adrs(root), "party_memories": []},
-        "unreleased": unreleased(root, out_dir),
+        "unreleased": None,
         "warnings": [],
     }
     if out_dir == root:
         result["warnings"].append("output_folder 就是项目根目录：未归属部分会扫描整个仓库（已跳过依赖和构建目录）")
     if not out_dir.is_dir():
         result["warnings"].append(f"产出目录 {rel(root, out_dir)} 不存在：还没有任何 BMad 产出")
+        result["unreleased"] = unreleased(root, out_dir)
         print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
         return
 
@@ -666,6 +804,10 @@ def cmd_scan(args) -> None:
         backlog = out_dir / "backlog"
         b = scan_board(root, backlog) if backlog.is_dir() else None
         result["unassigned"] = {"backlog": b, "items": collect(root, loose)}
+    boards = [i["board"] for i in result["initiatives"]] + \
+        ([result["unassigned"]["backlog"]] if result["unassigned"] and result["unassigned"]["backlog"] else [])
+    done_plans = {p for b in boards if isinstance(b, dict) for p in b.get("done_plans", [])}
+    result["unreleased"] = unreleased(root, out_dir, done_plans)
     print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
 
 
@@ -682,7 +824,8 @@ def merge_auto(old: str | None, auto: str, title: str) -> str:
 
 
 def ensure_gitignored(root: Path) -> str:
-    """确保 kanban.md 被 git 忽略。返回 added / present / unignored / skipped。"""
+    """确保 kanban.md 不进 git：写本地的 .git/info/exclude，不改受版本管理的 .gitignore，
+    这样不会在 bmad-build 提交之后留下未提交的改动。返回 added / present / unignored / skipped。"""
     top = run(["git", "-C", str(root), "rev-parse", "--show-toplevel"])
     if top is None or top.returncode != 0:
         return "skipped"
@@ -693,9 +836,17 @@ def ensure_gitignored(root: Path) -> str:
     chk = run(["git", "-C", str(root), "check-ignore", "-q", "kanban.md"])
     if chk is not None and chk.returncode == 0:
         return "present"
-    prefix = "" if not existing or existing.endswith("\n") else "\n"
-    with gi.open("a", encoding="utf-8") as fh:
-        fh.write(f"{prefix}/kanban.md\n")
+    ex = run(["git", "-C", str(root), "rev-parse", "--git-path", "info/exclude"])
+    pre = run(["git", "-C", str(root), "rev-parse", "--show-prefix"])
+    if ex is None or ex.returncode != 0 or pre is None or pre.returncode != 0:
+        return "skipped"
+    path = Path(ex.stdout.strip())
+    path = path if path.is_absolute() else root / path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    old = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+    prefix = "" if not old or old.endswith("\n") else "\n"
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(f"{prefix}/{pre.stdout.strip()}kanban.md\n")
     return "added"
 
 

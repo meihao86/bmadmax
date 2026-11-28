@@ -1,6 +1,6 @@
 ---
 name: bmad-max-kanban
-description: 汇总 BMad 项目的进度、待澄清、注意事项、暂缓事项和复盘遗留，附上次发版以来的待发布改动（changelog 草稿），以及 ADR、研究文档、实现笔记、讨论组记忆的资料索引，生成或刷新项目根目录的 kanban.md 看板（只读，不改任何工单）。用户输入 /bmad-max-kanban，或说「看板」「刷新看板」「kanban」「待办都有什么」时使用；后面跟一个 initiative 名称时只看那一个。
+description: 汇总 BMad 项目的进度、待澄清、注意事项、暂缓事项和复盘遗留，并附：上次发版以来的待发布改动（changelog 草稿），以及 ADR、研究文档、实现笔记、讨论组记忆的资料索引，生成或刷新项目根目录的 kanban.md 看板（只读，不改任何工单）。用户输入 /bmad-max-kanban，或说「看板」「刷新看板」「kanban」「待办都有什么」时使用；后面跟一个 initiative 名称时只看那一个。
 ---
 
 # bmad-max-kanban
@@ -9,7 +9,7 @@ description: 汇总 BMad 项目的进度、待澄清、注意事项、暂缓事�
 
 ## 规则
 
-- **只读**：除了 `kanban.md` 和 `.gitignore` 里的一行 `/kanban.md`，不改任何文件。不调用 `tickets.py mark`，不改工单、plan、memlog。要改状态，提醒用户找 Sofia（`bmad-agent-po`）。
+- **只读**：除了 `kanban.md`，以及本地 `.git/info/exclude` 里的一行 `kanban.md`（不受版本管理，不会让工作区出现未提交的改动），不改任何文件。不调用 `tickets.py mark`，不改工单、plan、memlog。要改状态，提醒用户找 Sofia（`bmad-agent-po`）。
 - **手写区原样保留**：只重写 `BEGIN AUTO` 与 `END AUTO` 之间的内容，标记外面的一律不动。写入由脚本完成，你不要直接编辑 `kanban.md`。
 - **如实**：看板上每一条都来自扫描结果，附来源 `文件:行号`。扫描结果里没有的内容不要编造；脚本报的错误、`warnings`、`error`、`approximate` 写进「扫描提示」。
 - **有没有人在场**：在 `bmad-build`、`bmad-retrospective` 的完成钩子里被调用，且当前是无人值守运行（headless、编排器调度）时，遇到需要问用户的情况一律不问，在汇报里说明后结束。
@@ -54,8 +54,8 @@ KANBAN
 - 文件不存在时会新建，带标题和「我的备注」手写区。
 - 退出码 1：什么都没改。正文为空或含 AUTO 标记时，修正正文后重试一次；其他错误原样转述，停下。不要改为直接编辑 `kanban.md`。
 - 退出码 2（`kanban.md` 已存在但找不到唯一一对 AUTO 标记）：什么都没改。有人在场时，问用户是在文件末尾追加一对新标记，还是由用户自己先整理文件，得到答复前不要再写；无人值守时只在汇报里说明。
-- 输出 JSON 的 `gitignore`：`added` 表示已把 `/kanban.md` 加进 `.gitignore`；`unignored` 表示用户在 `.gitignore` 里明确写了不忽略它，没有改动。两种情况都在汇报中说明。
+- 输出 JSON 的 `gitignore`：`added` 表示已把 `kanban.md` 加进本地的 `.git/info/exclude`；`unignored` 表示用户在 `.gitignore` 里明确写了不忽略它，没有改动。两种情况都在汇报中说明。
 
 ## 汇报
 
-用简体中文，三四行以内：看板路径（新建还是更新）、概览数字（阻塞、待验收、待澄清、暂缓各几条）、最需要用户处理的一两件事、`.gitignore` 是否有改动。不要把看板内容整段复述。
+用简体中文，三四行以内：看板路径（新建还是更新）、概览数字（阻塞、待验收、待澄清、暂缓各几条）、最需要用户处理的一两件事、是否新加了本地忽略规则。不要把看板内容整段复述。

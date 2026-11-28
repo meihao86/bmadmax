@@ -84,11 +84,17 @@
 
 | 字段 | 含义 |
 |---|---|
-| `last_tag` | 上一个形如 `v1.2.3` 或 `1.2.3` 的 tag；为空表示还没发过版，从第一个提交算起 |
+| `last_tag` | 当前分支上可达的、版本号最大的 tag（形如 `v1.2.3` 或 `1.2.3`）；为空表示还没发过版 |
+| `first_release` | 还没发过版时为 true，范围是整个提交历史 |
+| `base_version` / `base_version_file` | 没有 tag 时，从版本号文件读到的当前版本和文件名，作为建议版本号的起点 |
 | `entries.<类别>` | 类别为 `added`（新增）、`changed`（变更）、`fixed`（修复）、`removed`（移除）、`security`（安全）、`other`（其他，默认不列） |
-| `entries` 里 `source: plan` 的条目 | 上次 tag 之后变成 done 的 plan，按 plan 的 `type` 分类：feature → 新增，bugfix → 修复，refactor → 变更，chore → 其他。只算 done，built 还没验收的不算 |
-| `entries` 里 `source: commit` 的条目 | 不含 plan 文件的提交，按 Conventional Commits 前缀分类：feat → 新增，fix → 修复，perf / refactor → 变更，revert → 移除，其余 → 其他；`chore(release)` 不算 |
-| `breaking` | 标了 `!` 或正文有 `BREAKING CHANGE` 的提交 |
-| `suggested_bump` / `suggested_version` | 建议的升级级别和版本号：有破坏性改动升大版本（0.x 阶段升中版本），有新增升中版本，否则升小版本；没有可发布的改动时为空 |
-| `count` | 除「其他」外的条目数 |
-| `error` | 不是 git 仓库等，写进扫描提示 |
+| `entries` 里 `source: plan` 的条目 | 可发布的 plan：已验收（done，含外部看板同步来的），或不挂工单的 build 已到 built（BMad 不会把它们标成 done）。归属本版的条件是范围内有它的实现提交（plan 和产出目录外的代码在同一个提交里）。按 plan 的 `type` 分类：feature → 新增，bugfix → 修复，refactor → 变更，chore → 其他；没有或不认识的 `type` 归为变更，并带 `type_unknown` |
+| plan 条目的 `shipped_earlier` | 范围内没有实现提交、但打上一个 tag 时还没验收：代码已经随上一版发出，这次补记 |
+| plan 条目的 `rework` | 上一版已经包含、这次又有实现提交：对已发布功能的修改 |
+| `entries` 里 `source: commit` 的条目 | 只改了项目目录里、产出目录外文件的提交，按 Conventional Commits 前缀分类（半角或全角冒号都认）：feat → 新增，fix → 修复，perf / refactor → 变更，revert 或 `Revert "…"` → 移除，scope 为 security → 安全，其余 → 其他。`chore(release)` 不算；范围内的提交被撤销时，它和撤销提交一起去掉 |
+| 条目的 `breaking` | 破坏性变更：提交前缀带 `!`（如 `feat!:`）或正文有 `BREAKING CHANGE:` 脚注；plan 条目看它的实现提交 |
+| `breaking` | 所有破坏性变更条目的列表；这些条目同时也在 `entries` 的原类别里，排版时只列在破坏性变更下 |
+| `suggested_bump` / `suggested_version` | 建议的升级级别和版本号：有破坏性变更升主版本号（major；0.x 阶段升次版本号），有新增升次版本号（minor），否则升修订号（patch）；没有可发布的改动时为空 |
+| `count` | 除「其他」外的条目数（破坏性变更条目按原类别计入） |
+| `warnings` | 读取 git 超时等，写进扫描提示 |
+| `error` | 无法计算待发布内容的原因（如不是 git 仓库），写进扫描提示 |

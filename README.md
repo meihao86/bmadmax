@@ -19,7 +19,9 @@
 - 执行 `bmad setup`
 - 已有代码的项目，问你要不要运行 `bmad-project-context` 建立项目规则（空项目跳过）
 
-`bmad-max-kanban` 只读，不改任何工单。看板「六、待发布」列出上次发版（上一个版本 tag）以来已验收的改动，就是下个版本 changelog 的草稿；平时不改 `CHANGELOG.md`，发版时才由 `bmad-max-release` 定稿写入，这样工作区保持干净，不会挡住下一次 `bmad-build`。`kanban.md` 里「我的备注」下面是你的手写区，每次刷新都原样保留。`kanban.md` 会被加进 `.gitignore`，所以手写内容不受 git 版本管理，重要的内容请另外保存。
+`bmad-max-kanban` 只读，不改任何工单。`kanban.md` 里「我的备注」下面是你的手写区，每次刷新都原样保留。`kanban.md` 会被写进本地的 `.git/info/exclude`（不改受版本管理的 `.gitignore`），所以手写内容不受 git 版本管理，重要的内容请另外保存。
+
+发版分两部分：看板「六、待发布」列出上次发版（上一个版本 tag）以来可发布的改动，这份清单就是下个版本 changelog 的草稿；要发版时运行 `/bmad-max-release`，确认后才写入 `CHANGELOG.md`、改版本号、提交并打 tag。平时不改 `CHANGELOG.md`，这样工作区不会留下未提交的改动，也就不会挡住下一次 `bmad-build`（它要求工作区干净才开始）。
 
 ## 安装
 

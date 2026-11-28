@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -155,12 +156,17 @@ def git_repo(path: Path) -> Path:
     return path
 
 
-def test_gitignore_append_is_idempotent(tmp_path):
+def test_gitignore_uses_local_exclude_and_is_idempotent(tmp_path):
     root = git_repo(tmp_path)
     (root / ".gitignore").write_text("node_modules", encoding="utf-8")
     assert kanban.ensure_gitignored(root) == "added"
     assert kanban.ensure_gitignored(root) == "present"
-    assert (root / ".gitignore").read_text(encoding="utf-8") == "node_modules\n/kanban.md\n"
+    assert (root / ".gitignore").read_text(encoding="utf-8") == "node_modules"  # 受版本管理的文件不动
+    assert (root / ".git/info/exclude").read_text(encoding="utf-8").endswith("/kanban.md\n")
+    status = subprocess.run(["git", "-C", str(root), "status", "--porcelain"], check=True, capture_output=True, text=True).stdout
+    (root / "kanban.md").write_text("x", encoding="utf-8")
+    status2 = subprocess.run(["git", "-C", str(root), "status", "--porcelain"], check=True, capture_output=True, text=True).stdout
+    assert status == status2
 
 
 def test_gitignore_respects_explicit_unignore(tmp_path):
@@ -173,7 +179,8 @@ def test_gitignore_in_repo_subdirectory(tmp_path):
     sub = git_repo(tmp_path) / "app"
     sub.mkdir()
     assert kanban.ensure_gitignored(sub) == "added"
-    assert (sub / ".gitignore").read_text(encoding="utf-8") == "/kanban.md\n"
+    assert "/app/kanban.md" in (tmp_path / ".git/info/exclude").read_text(encoding="utf-8")
+    assert kanban.ensure_gitignored(sub) == "present"
 
 
 def test_gitignore_skipped_outside_git(tmp_path, monkeypatch):
@@ -217,34 +224,181 @@ def test_suggest_bump(tag, ents, breaking, expect):
     assert kanban.suggest_bump(tag, ents, breaking) == expect
 
 
-def commit_all(root: Path, msg: str):
+def commit_all(root: Path, msg: str, body: str = ""):
     subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
-    subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", msg],
+    args = ["-m", msg] + (["-m", body] if body else [])
+    subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", *args],
                    check=True)
 
 
-def test_unreleased_since_last_tag(tmp_path):
+def tag(root: Path, name: str):
+    subprocess.run(["git", "-C", str(root), "tag", name], check=True)
+
+
+def plan(root: Path, rel: str, title: str, status: str, ptype: str = "feature", ticket: str = "1") -> Path:
+    t = f"ticket: '{ticket}'\n" if ticket else ""
+    return write(root, rel, f"---\ntitle: {title}\ntype: {ptype}\n{t}status: {status}\n---\n")
+
+
+def set_status(p: Path, status: str):
+    text = p.read_text(encoding="utf-8")
+    p.write_text(re.sub(r"status: \w[\w-]*", f"status: {status}", text, count=1), encoding="utf-8")
+
+
+def titles(u: dict) -> dict:
+    return {c: sorted(e["title"] for e in u["entries"][c]) for c in kanban.CATEGORIES if u["entries"][c]}
+
+
+P = "_bmad-output/i/epic-a/tickets/"
+
+
+def test_unreleased_follows_bmad_lifecycle(tmp_path):
     root = git_repo(tmp_path)
     out = root / "_bmad-output"
-    old = write(root, "_bmad-output/i/epic-a/tickets/story-old-plan.md", "---\ntitle: 旧功能\ntype: feature\nticket: '1'\nstatus: done\n---\n")
-    commit_all(root, "feat: 旧功能")
-    subprocess.run(["git", "-C", str(root), "tag", "v1.0.0"], check=True)
-    old.write_text(old.read_text(encoding="utf-8") + "\n## Code Review\n- note\n", encoding="utf-8")  # 发版后又改了旧 plan
-    write(root, "_bmad-output/i/epic-a/tickets/story-new-plan.md", "---\ntitle: 新功能\ntype: feature\nticket: '2'\nstatus: done\n---\n")
-    write(root, "_bmad-output/i/plan-fix-login.md", "---\ntitle: 修登录\ntype: bugfix\nstatus: done\n---\n")
-    write(root, "_bmad-output/i/epic-a/tickets/story-wip-plan.md", "---\ntitle: 没验收\ntype: feature\nticket: '3'\nstatus: built\n---\n")
-    commit_all(root, "feat: 新功能和修复")
-    write(root, "src/a.py", "x = 1\n")
+    # 上一版之前：A 构建完成（代码和 plan 一起提交），已 done；B 构建完成但没验收
+    a = plan(root, P + "story-a-plan.md", "A 功能", "built", ticket="1")
+    write(root, "src/a.py", "a = 1\n")
+    commit_all(root, "feat: A")
+    set_status(a, "done")
+    commit_all(root, "chore: mark A done")
+    b = plan(root, P + "story-b-plan.md", "B 功能", "built", ticket="2")
+    write(root, "src/b.py", "b = 1\n")
+    commit_all(root, "feat: B")
+    tag(root, "v1.0.0")
+    # 上一版之后：B 才被标 done（代码早已随 v1.0.0 发出）
+    set_status(b, "done")
+    commit_all(root, "chore: mark B done")
+    # 新功能 C：构建后验收
+    c = plan(root, P + "story-c-plan.md", "C 功能", "built", ticket="3")
+    write(root, "src/c.py", "c = 1\n")
+    commit_all(root, "feat: C")
+    set_status(c, "done")
+    commit_all(root, "chore: mark C done")
+    # 没验收的 D：不进本版，它的提交也不另算
+    plan(root, P + "story-d-plan.md", "D 功能", "built", ticket="4")
+    write(root, "src/d.py", "d = 1\n")
+    commit_all(root, "feat: D")
+    # 不挂工单的 build：停在 built 也算可发布
+    plan(root, "_bmad-output/i/plan-fix-login.md", "修登录", "built", ptype="bugfix", ticket="")
+    write(root, "src/login.py", "x = 1\n")
+    commit_all(root, "fix: 登录")
+    # 普通提交
+    write(root, "src/core.py", "y = 1\n")
     commit_all(root, "fix(core): 修复计算")
-    write(root, "docs.md", "x\n")
-    commit_all(root, "docs: 文档")
+    write(root, "docs/test-plan.md", "测试计划\n")  # 产出目录外、名字像 plan 的文件不影响
+    commit_all(root, "docs: 测试计划")
     u = kanban.unreleased(root, out)
     assert u["last_tag"] == "v1.0.0"
-    titles = {c: [e["title"] for e in u["entries"][c]] for c in kanban.CATEGORIES}
-    assert titles["added"] == ["新功能"]
-    assert sorted(titles["fixed"]) == sorted(["修登录", "修复计算"])
-    assert titles["other"] == ["文档"]
+    assert titles(u) == {"added": ["B 功能", "C 功能"], "fixed": ["修复计算", "修登录"], "other": ["测试计划"]}
+    by_title = {e["title"]: e for c in kanban.CATEGORIES for e in u["entries"][c]}
+    assert by_title["B 功能"].get("shipped_earlier") is True
+    assert "shipped_earlier" not in by_title["C 功能"]
     assert u["suggested_bump"] == "minor" and u["suggested_version"] == "v1.1.0"
+
+
+def test_unreleased_breaking_through_plan_commit(tmp_path):
+    root = git_repo(tmp_path)
+    write(root, "src/x.py", "x\n")
+    commit_all(root, "feat: init")
+    tag(root, "v1.0.0")
+    plan(root, P + "story-api-plan.md", "改接口", "done", ticket="1")
+    write(root, "src/api.py", "v2\n")
+    commit_all(root, "feat!: 改接口")
+    u = kanban.unreleased(root, root / "_bmad-output")
+    assert [e["title"] for e in u["breaking"]] == ["改接口"]
+    assert u["suggested_version"] == "v2.0.0"
+
+
+def test_unreleased_picks_reachable_highest_tag(tmp_path):
+    root = git_repo(tmp_path)
+    write(root, "a", "1\n")
+    commit_all(root, "feat: a")
+    tag(root, "v1.9.0")
+    write(root, "a", "2\n")
+    commit_all(root, "feat: b")
+    tag(root, "v1.10.0")
+    subprocess.run(["git", "-C", str(root), "checkout", "-q", "-b", "other"], check=True)
+    write(root, "a", "3\n")
+    commit_all(root, "feat: other")
+    tag(root, "v9.0.0")
+    subprocess.run(["git", "-C", str(root), "checkout", "-q", "-"], check=True)
+    write(root, "a", "4\n")
+    commit_all(root, "fix: x")
+    u = kanban.unreleased(root, root / "_bmad-output")
+    assert u["last_tag"] == "v1.10.0"
+    assert titles(u) == {"fixed": ["x"]}
+    assert u["suggested_version"] == "v1.10.1"
+
+
+def test_unreleased_project_in_repo_subdirectory(tmp_path):
+    repo = git_repo(tmp_path)
+    root = repo / "app"
+    plan(root, P + "story-a-plan.md", "旧功能", "done")
+    write(root, "src/a.py", "1\n")
+    write(repo, "other/z.py", "z\n")
+    commit_all(repo, "feat: 旧功能")
+    tag(repo, "v1.0.0")
+    write(repo, "other/z.py", "zz\n")  # 项目目录外的改动不算
+    commit_all(repo, "feat: 别的项目")
+    u = kanban.unreleased(root, root / "_bmad-output")
+    assert u["count"] == 0 and u["suggested_version"] == ""
+
+
+def test_unreleased_moved_plan_and_chinese_path(tmp_path):
+    root = git_repo(tmp_path)
+    old = plan(root, "_bmad-output/i/epic-旧/tickets/story-中文-plan.md", "中文功能", "done")
+    write(root, "src/a.py", "1\n")
+    commit_all(root, "feat: 中文功能")
+    tag(root, "v1.0.0")
+    new_dir = root / "_bmad-output/i/epic-新/tickets"
+    new_dir.mkdir(parents=True)
+    subprocess.run(["git", "-C", str(root), "mv", str(old), str(new_dir / old.name)], check=True)
+    commit_all(root, "chore: 移动 epic")
+    c = plan(root, P + "story-新-plan.md", "新功能", "done", ticket="2")
+    write(root, "src/b.py", "2\n")
+    commit_all(root, "feat: 新功能")
+    assert c.exists()
+    u = kanban.unreleased(root, root / "_bmad-output")
+    assert titles(u) == {"added": ["新功能"]}  # 移动过的旧 plan 不重列，中文路径的提交不重复计入
+
+
+def test_unreleased_revert_pairs_cancel(tmp_path):
+    root = git_repo(tmp_path)
+    write(root, "a", "1\n")
+    commit_all(root, "feat: base")
+    tag(root, "v1.0.0")
+    write(root, "b", "1\n")
+    commit_all(root, "feat: 试验功能")
+    sha = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True,
+                         check=True).stdout.strip()
+    (root / "b").unlink()
+    commit_all(root, 'Revert "feat: 试验功能"', f"This reverts commit {sha}.")
+    write(root, "c", "1\n")
+    commit_all(root, "fix(security): 修复注入")
+    u = kanban.unreleased(root, root / "_bmad-output")
+    assert titles(u) == {"security": ["修复注入"]}
+
+
+def test_unreleased_tracker_done_and_base_version(tmp_path):
+    root = git_repo(tmp_path)
+    write(root, "package.json", '{"version": "2.3.0"}')
+    p = plan(root, P + "story-a-plan.md", "看板里已完成", "built", ticket="1")
+    write(root, "src/a.py", "1\n")
+    commit_all(root, "feat: a")
+    u = kanban.unreleased(root, root / "_bmad-output", done_plans={kanban.rel(root, p)})
+    assert titles(u) == {"added": ["看板里已完成"]}
+    assert u["first_release"] and u["base_version"] == "2.3.0" and u["suggested_version"] == "v2.4.0"
+
+
+@pytest.mark.parametrize("subject,body,expect", [
+    ("feat：全角冒号", "", ("feat", "added", False)),
+    ('Revert "feat: x"', "This reverts commit abcdef1.", ("revert", "removed", False)),
+    ("fix: 提到 BREAKING CHANGE 一词", "正文里随口提到 BREAKING CHANGE", ("fix", "fixed", False)),
+    ("fix: x", "BREAKING CHANGE: 真的破坏", ("fix", "fixed", True)),
+])
+def test_parse_commit_edge_cases(subject, body, expect):
+    c = kanban.parse_commit(subject, body)
+    assert (c["type"], c["category"], c["breaking"]) == expect
 
 
 def test_unreleased_outside_git(tmp_path, monkeypatch):
