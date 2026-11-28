@@ -29,6 +29,9 @@ import yaml
 
 BEGIN = "<!-- BEGIN AUTO"
 END = "<!-- END AUTO"
+# 只认代码块外、单独成行的完整标记
+BEGIN_RE = re.compile(r"^\s*<!-- BEGIN AUTO\b.*-->\s*$")
+END_RE = re.compile(r"^\s*<!-- END AUTO\b.*-->\s*$")
 SECTION_CAP = 1500  # 单个段落摘录上限（字符），防止看板素材过大
 RECENT = 5
 TIMEOUT = 180  # 调用 uv 的子进程超时（秒）
@@ -38,14 +41,19 @@ NOTE_RE = re.compile(r"^\s*[-*]\s+(" + "|".join(re.escape(k) for k in NOTE_KINDS
 MEMLOG_RE = re.compile(r"^-\s+\((question|assumption|decision)[^)]*\)\s*(.*)$")
 REVIEW_OPEN_RE = re.compile(r"^\s*-\s+\[ \]\s+\[Review\]\[(\w+)\]\s*(.*)$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
-FENCE_RE = re.compile(r"^\s*(```|~~~)")
+FENCE_RE = re.compile(r"^\s{0,3}(`{3,}|~{3,})(.*)$")
 COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 TICKET_TYPES = {"initiative", "epic", "story", "bug", "spike"}
 ADR_RE = re.compile(r"^adr-.+\.md$")
 SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "_bmad", ".claude", ".agents", "dist", "build",
              "__pycache__", "target", "coverage", ".next", ".cache"}
 
-SEMVER_TAG_RE = re.compile(r"^(v?)(\d+)\.(\d+)\.(\d+)$")
+# 版本 tag：v 前缀可有可无，可带预发布后缀（如 v1.1.0-rc.1），不认构建元数据（+...）
+SEMVER_TAG_RE = re.compile(r"^(v?)(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$")
+# 产出目录就是项目根目录时，按这些名字认出 BMad 产出
+OUTPUT_DIRS = {"backlog", "party-mode", "raw", "notes", "archive"}
+OUTPUT_FILES = {"deferred-work.md", ".memlog.md", "kanban.md"}
+MERGE_CHECK_CAP = 50  # 最多检查几个合并提交
 CC_RE = re.compile(r"^(\w+)(?:\(([^)]*)\))?(!)?[:：]\s*(.+)$")
 BREAKING_RE = re.compile(r"^BREAKING[ -]CHANGE[:：]", re.MULTILINE)
 REVERTS_RE = re.compile(r"This reverts commit ([0-9a-f]{7,40})")
@@ -155,14 +163,27 @@ def split_frontmatter(text: str) -> tuple[dict, int]:
     return {}, 0
 
 
+def fenced_lines(lines: list[str]) -> set[int]:
+    """代码块占的行下标（含围栏行）。结束围栏要和开头同一种字符、长度不短于开头、后面不跟文字。"""
+    out, opener = set(), ""
+    for i, ln in enumerate(lines):
+        m = FENCE_RE.match(ln)
+        if opener:
+            out.add(i)
+            if m and m.group(1)[0] == opener[0] and len(m.group(1)) >= len(opener) and not m.group(2).strip():
+                opener = ""
+        elif m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            opener = m.group(1)
+            out.add(i)
+    return out
+
+
 def headings(lines: list[str]) -> dict[int, tuple[int, str]]:
     """行下标 -> (标题级别, 标题文字)，代码块里的 # 行不算标题。"""
-    out, fenced = {}, False
+    fenced = fenced_lines(lines)
+    out = {}
     for i, ln in enumerate(lines):
-        if FENCE_RE.match(ln):
-            fenced = not fenced
-            continue
-        if not fenced:
+        if i not in fenced:
             m = HEADING_RE.match(ln)
             if m:
                 out[i] = (len(m.group(1)), m.group(2))
@@ -218,10 +239,16 @@ def is_plan(p: Path) -> bool:
     return p.name.endswith("-plan.md") or p.name.startswith("plan-")
 
 
+def norm_ticket(t: object) -> str:
+    """工单号规范化，和 tickets.py 一致：纯数字按整数比较（'001' 与 1 相同）。"""
+    t = str(t).strip()
+    return str(int(t)) if t.isdigit() else t
+
+
 def plan_key(row: dict) -> tuple:
     """工单行对应 plan 的键：(epic 文件夹名, ticket)；没有 id 的工单用文件名（去掉 .md）。"""
     rid = row.get("id")
-    return row.get("epic"), str(rid) if rid is not None else Path(row.get("file") or "").stem
+    return row.get("epic"), norm_ticket(rid) if rid is not None else Path(row.get("file") or "").stem
 
 
 def plan_index(root: Path, folder: Path) -> dict:
@@ -231,7 +258,7 @@ def plan_index(root: Path, folder: Path) -> dict:
         if not is_plan(p):
             continue
         fm, _ = split_frontmatter(read(p))
-        ticket = str(fm.get("ticket", "")).strip()
+        ticket = norm_ticket(fm.get("ticket", ""))
         if not ticket:
             continue
         epic = p.parent.parent.name if p.parent.name == "tickets" else p.parent.name
@@ -286,7 +313,7 @@ def board(nxt: dict, st: dict, plans: dict) -> dict:
     ]
     cols = {
         "blocked": [s(r) for r in src.get("blocked", [])],
-        "to_accept": [s(r) for r in rows if r.get("status") == "built"],
+        "to_accept": [s(r) for r in rows if r.get("status") == "built" and r.get("state") not in ("done", "dropped")],
         "in_progress": [s(r) for r in src.get("in_progress", []) if r.get("status") != "built"],
         "ready_to_start": [s(r) for r in src.get("ready_to_start", [])],
         "ready_to_refine": [s(r) for r in src.get("ready_to_refine", [])],
@@ -371,11 +398,21 @@ def collect(root: Path, files: list[Path]) -> dict:
 
         if is_plan(p):
             status = fm.get("status", "")
-            for i, ln in enumerate(lines, 1):
-                m = REVIEW_OPEN_RE.match(ln)
-                if m:
-                    out["plan_reviews"].append({"kind": m.group(1), "text": m.group(2), "file": f, "line": i,
-                                                "plan_status": status})
+            fenced = fenced_lines(lines)
+            for sec in sections(lines, ["Code Review"], body):
+                in_comment = False
+                for k in range(sec["start"], sec["end"]):
+                    ln = lines[k]
+                    if "<!--" in ln:
+                        in_comment = "-->" not in ln.split("<!--", 1)[1]
+                        continue
+                    if in_comment:
+                        in_comment = "-->" not in ln
+                        continue
+                    m = REVIEW_OPEN_RE.match(ln)
+                    if m and k not in fenced:
+                        out["plan_reviews"].append({"kind": m.group(1), "text": m.group(2), "file": f,
+                                                    "line": k + 1, "plan_status": status})
             for sec in sections(lines, ["Open Questions"], body):
                 out["plan_open_questions"].append({**_public(sec), "file": f})
             deferred = fm.get("deferred") or []
@@ -594,6 +631,16 @@ def parse_commit(subject: str, body: str = "") -> dict:
             "description": m.group(4).strip(), "category": category, "reverts": reverts}
 
 
+def semver_key(tag: str) -> tuple | None:
+    """按语义化版本排序用的键：预发布排在同号正式版之前；不是版本 tag 时返回 None。"""
+    m = SEMVER_TAG_RE.match(tag)
+    if not m:
+        return None
+    pre = m.group(5)
+    ids = tuple((0, int(x), "") if x.isdigit() else (1, 0, x) for x in pre.split(".")) if pre else ()
+    return int(m.group(2)), int(m.group(3)), int(m.group(4)), 0 if pre else 1, ids
+
+
 def suggest_bump(last_tag: str, entries: dict, breaking: list, base: str = "") -> tuple[str, str]:
     """返回 (建议的升级级别, 建议的版本号)。没有可发布的改动时返回 ("", "")。
 
@@ -604,6 +651,8 @@ def suggest_bump(last_tag: str, entries: dict, breaking: list, base: str = "") -
     if m:
         prefix = m.group(1) if last_tag else "v"
         major, minor, patch = int(m.group(2)), int(m.group(3)), int(m.group(4))
+        if m.group(5):  # 上一个是预发布（如 v1.1.0-rc.1）：建议定稿成同号正式版
+            return "release", f"{prefix}{major}.{minor}.{patch}"
     if breaking:
         bump = "minor" if m and major == 0 else "major"  # 0.x 阶段破坏性改动只升次版本号
     elif entries["added"]:
@@ -654,6 +703,15 @@ def project_version(root: Path) -> tuple[str, str]:
         v = read(vf).strip().splitlines()
         if v and v[0].strip():
             return v[0].strip(), "VERSION"
+    # BMad 模块的记录：bmod-<code>/bmod.toml 的 [bmod] version（不看点号开头的目录，那是装好的副本）
+    for b in sorted(root.rglob("bmod-*/bmod.toml")):
+        parts = b.relative_to(root).parts
+        if any(x.startswith(".") for x in parts) or skipped(root, b):
+            continue
+        with contextlib.suppress(tomllib.TOMLDecodeError, OSError):
+            v = tomllib.loads(read(b)).get("bmod", {}).get("version")
+            if v:
+                return str(v), rel(root, b)
     return "", ""
 
 
@@ -693,25 +751,34 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None) -> dict
     """上一个版本 tag（当前分支上可达的）以来的待发布改动，按类别分好，并建议下一个版本号。
 
     plan 归属：在范围内有「实现提交」（同一提交里还改了产出目录外的文件）的可发布 plan 算本版；
-    范围内没有实现提交、但打 tag 时还不可发布的，标 shipped_earlier（代码已随上一版发出，本次补记）。"""
+    范围内没有实现提交时，上一个 tag 之前找得到它的实现提交才标 shipped_earlier，找不到标 no_impl。
+    不受版本管理的 plan 无法和提交对应，单独列在 untracked_plans，条目按提交列出。"""
     done_plans = done_plans or set()
     warnings: list[str] = []
     try:
         if git(root, "rev-parse", "--show-toplevel") is None:
             return {"error": "不是 git 仓库，无法确定上次发版"}
         has_head = git(root, "rev-parse", "--verify", "HEAD") is not None
-        tags = (git(root, "tag", "--merged", "HEAD", "-l", "--sort=-v:refname") or "") if has_head else ""
-        last_tag = next((t.strip() for t in tags.splitlines() if SEMVER_TAG_RE.match(t.strip())), "")
+        tags = (git(root, "tag", "--merged", "HEAD", "-l") or "") if has_head else ""
+        versions = [t.strip() for t in tags.splitlines() if semver_key(t.strip())]
+        last_tag = max(versions, key=semver_key, default="")
         rng = f"{last_tag}..HEAD" if last_tag else "HEAD"
         commits = read_log(root, rng) if has_head else []
-        dirty = set((git(root, "ls-files", "-m", "-o", "--exclude-standard", "--", ".") or "").splitlines())
+        tracked = set((git(root, "ls-files", "-z", "--", ".") or "").split("\0")) - {""}
+        merges = (git(root, "log", rng, "--merges", "--format=%H%x1f%h%x1f%s") or "") if has_head else ""
     except GitTimeout as e:
         return {"error": f"git 超时（{TIMEOUT} 秒）：{e}"}
 
-    out_rel = rel(root, out_dir).rstrip("/") + "/"
+    if out_dir == root:  # 产出目录就是项目根目录：按名字认出 BMad 产出
+        def in_out(x: str) -> bool:
+            parts = Path(x).parts
+            return is_plan(Path(x)) or Path(x).name in OUTPUT_FILES or bool(parts) and (
+                parts[0].startswith("initiative-") or parts[0] in OUTPUT_DIRS)
+    else:
+        out_rel = rel(root, out_dir).rstrip("/") + "/"
 
-    def in_out(x: str) -> bool:
-        return (x + "/").startswith(out_rel)
+        def in_out(x: str) -> bool:
+            return (x + "/").startswith(out_rel)
 
     # 改名：把旧路径映射到当前路径（git log 新的在前，倒着处理）
     to_now: dict[str, str] = {}
@@ -727,62 +794,114 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None) -> dict
 
     at_tag = {v: k for k, v in to_now.items()}
 
+    # 撤销链：从旧到新结算，撤销一次关掉原提交，再撤销一次又打开；范围内的撤销提交本身不列
+    full = [c["sha"] for c in commits]
+
+    def find(prefix: str) -> str:
+        return next((x for x in full if prefix and x.startswith(prefix)), "")
+
+    info_of = {c["sha"]: parse_commit(c["subject"], c["body"]) for c in commits}
+    applied = dict.fromkeys(full, True)
+    hidden: set[str] = set()
+    for c in reversed(commits):
+        target = find(info_of[c["sha"]]["reverts"])
+        if not target:
+            continue
+        hidden.add(c["sha"])
+        seen = {c["sha"]}
+        while (nxt := find(info_of[target]["reverts"])) and target not in seen:
+            seen.add(target)
+            target = nxt
+        applied[target] = not applied[target]
+
     entries: dict[str, list] = {c: [] for c in CATEGORIES}
     breaking: list[dict] = []
     impl: dict[str, list] = {}
     plain = []
     for c in commits:
-        info = parse_commit(c["subject"], c["body"])
-        plans = {now(x) for x in c["files"] if in_out(x) and is_plan(Path(x))}
-        outside = [x for x in c["files"] if not in_out(x)]
-        if plans:
-            if outside:  # 实现提交：代码和 plan 一起提交（bmad-build 的做法）
-                for p in plans:
-                    impl.setdefault(p, []).append({**c, **info})
+        if c["sha"] in hidden or not applied[c["sha"]]:
             continue
+        info = info_of[c["sha"]]
+        outside = [x for x in c["files"] if not in_out(x)]
         if not outside:  # 只改了 BMad 产出（工单、标 done 等），不是对外的改动
             continue
         if info["type"] == "chore" and info["scope"] == "release":
             continue
-        plain.append({**c, **info, "outside": outside})
+        plans = sorted({now(x) for x in c["files"] if in_out(x) and is_plan(Path(x))})
+        live = [p for p in plans if (root / p).is_file()]
+        if live:  # 实现提交：代码和 plan 一起提交（bmad-build 的做法）
+            for p in live:
+                impl.setdefault(p, []).append({**c, **info})
+            continue
+        extra = {"plan_deleted": plans} if plans else {}  # plan 已删，按提交列出
+        plain.append({**c, **info, "outside": outside, **extra})
 
     # 流程外改动：改了产出目录外的文件、却没有 plan 一起提交（没走 bmad-build），最新的在前
     off_flow = [{"sha": c["short"], "subject": c["subject"].strip(), "files": c["outside"][:5],
-                 "file_count": len(c["outside"])} for c in plain]
-    shas = {c["sha"] for c in plain}
-    reverted = {c["reverts"] for c in plain if c["reverts"] and c["reverts"] in shas}
+                 "file_count": len(c["outside"])} for c in plain if "plan_deleted" not in c]
     for c in plain:
-        if c["sha"] in reverted or (c["reverts"] and c["reverts"] in reverted):
-            continue  # 范围内被撤销的改动和撤销它的提交一起去掉
         item = {"source": "commit", "sha": c["short"], "title": c["description"], "type": c["type"],
                 "scope": c["scope"], "subject": c["subject"].strip(), "breaking": c["breaking"]}
+        if "plan_deleted" in c:
+            item["plan_deleted"] = c["plan_deleted"]
         entries[c["category"]].append(item)
         if c["breaking"]:
             breaking.append(item)
 
+    try:
+        old_changelog = git(root, "show", f"{last_tag}:./CHANGELOG.md") if last_tag else None
+    except GitTimeout:
+        old_changelog = None
+
+    def released_at_tag(f: str, fm_now: dict) -> bool:
+        """上一个 tag 时这个 plan 已经可发布，或那时的 CHANGELOG 已经写过它的工单。"""
+        try:
+            old = git(root, "show", f"{last_tag}:./{at_tag.get(f, f)}")
+        except GitTimeout:
+            warnings.append(f"读取 {f} 在 {last_tag} 时的状态超时，暂按未发布处理")
+            return False
+        if old is not None and releasable(split_frontmatter(old)[0], set(), f):
+            return True
+        ticket = str(fm_now.get("ticket", "")).strip()
+        return bool(ticket and old_changelog and re.search(rf"工单\s*{re.escape(ticket)}(?![\w.])", old_changelog))
+
+    def shipped_before(f: str) -> bool:
+        """上一个 tag 之前有它的实现提交（plan 和产出目录外的文件一起提交）。"""
+        try:
+            out = git(root, "log", last_tag, "--full-diff", "--relative", "--name-only", "--format=%x1e",
+                      "--", at_tag.get(f, f)) or ""
+        except GitTimeout:
+            return False
+        return any(any(ln and not in_out(ln) for ln in chunk.splitlines()) for chunk in out.split("\x1e"))
+
+    untracked = []
     for p in sorted(out_dir.rglob("*.md")) if out_dir.is_dir() else []:
         if not is_plan(p) or skipped(root, p):
             continue
         f = rel(root, p)
         fm, _ = split_frontmatter(read(p))
-        if not releasable(fm, done_plans, f):
-            continue
         commits_for = impl.get(f, [])
+        if not releasable(fm, done_plans, f):
+            for c in commits_for:  # 工单还没验收，但破坏性的代码已经在发布范围里
+                if c["breaking"]:
+                    breaking.append({"source": "commit", "sha": c["short"], "title": c["description"],
+                                     "type": c["type"], "subject": c["subject"].strip(), "breaking": True,
+                                     "plan": f, "plan_status": fm.get("status", ""), "unaccepted": True})
+            continue
+        if f not in tracked:
+            untracked.append({"title": str(fm.get("title", "")) or p.stem, "type": fm.get("type", ""),
+                              "ticket": str(fm.get("ticket", "")), "status": fm.get("status", ""), "file": f})
+            continue
         flags = {}
-        if not commits_for and f not in dirty and last_tag:
-            try:
-                old = git(root, "show", f"{last_tag}:./{at_tag.get(f, f)}")
-            except GitTimeout:
-                warnings.append(f"读取 {f} 在 {last_tag} 时的状态超时，暂按未发布处理")
-                old = None
-            if old is not None and releasable(split_frontmatter(old)[0], set(), f):
+        if not commits_for:
+            if last_tag and released_at_tag(f, fm):
                 continue  # 上一版已经包含
-            flags["shipped_earlier"] = True
-        elif commits_for and last_tag:
-            with contextlib.suppress(GitTimeout):
-                old = git(root, "show", f"{last_tag}:./{at_tag.get(f, f)}")
-                if old is not None and releasable(split_frontmatter(old)[0], set(), f):
-                    flags["rework"] = True  # 已发布的工单又有改动
+            if last_tag and shipped_before(f):
+                flags["shipped_earlier"] = True  # 代码已随上一版发出，这次补记
+            else:
+                flags["no_impl"] = True  # 找不到实现提交，要人核对
+        elif last_tag and released_at_tag(f, fm):
+            flags["rework"] = True  # 已发布的工单又有改动
         ptype = str(fm.get("type", "")).lower()
         cat = PLAN_CATEGORY.get(ptype, "changed")
         if ptype not in PLAN_CATEGORY:
@@ -794,6 +913,28 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None) -> dict
         entries[cat].append(item)
         if is_breaking:
             breaking.append(item)
+    if untracked:
+        warnings.append(f"{len(untracked)} 份可发布的 plan 不受版本管理（产出目录被 git 忽略或还没提交），"
+                        "无法和提交对应：待发布按提交列出，这些 plan 见 untracked_plans，只作参考")
+
+    # 合并提交：只检查合并时另外改动的内容（--remerge-diff），普通提交已经在上面算过
+    merge_changes = []
+    mlines = [ln for ln in merges.splitlines() if ln.strip()]
+    if len(mlines) > MERGE_CHECK_CAP:
+        warnings.append(f"范围内有 {len(mlines)} 个合并提交，只检查了最近 {MERGE_CHECK_CAP} 个")
+    for ln in mlines[:MERGE_CHECK_CAP]:
+        msha, mshort, msubj = (ln.split("\x1f") + ["", ""])[:3]
+        try:
+            out = git(root, "show", "--remerge-diff", "--format=", "--name-only", "--relative", msha, "--", ".")
+        except GitTimeout:
+            out = None
+        if out is None:
+            warnings.append("无法检查合并提交里另外改动的内容（需要 git 2.36 以上）")
+            break
+        files = [x for x in out.splitlines() if x and not in_out(x)]
+        if files:
+            merge_changes.append({"sha": mshort, "subject": msubj.strip(), "files": files[:5],
+                                  "file_count": len(files)})
 
     base, base_file = ("", "") if last_tag else project_version(root)
     bump, version = suggest_bump(last_tag, entries, breaking, base)
@@ -801,6 +942,7 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None) -> dict
             "base_version": base, "base_version_file": base_file, "entries": entries, "breaking": breaking,
             "suggested_bump": bump, "suggested_version": version,
             "count": sum(len(entries[c]) for c in CATEGORIES if c != "other"),
+            "untracked_plans": untracked, "merge_changes": merge_changes,
             "off_flow": off_flow[:OFF_FLOW_CAP], "off_flow_total": len(off_flow), "warnings": warnings}
 
 
@@ -876,8 +1018,11 @@ def cmd_scan(args) -> None:
         result["unassigned"] = {"backlog": b, "items": collect(root, loose)}
     boards = [i["board"] for i in result["initiatives"]] + \
         ([result["unassigned"]["backlog"]] if result["unassigned"] and result["unassigned"]["backlog"] else [])
-    done_plans = {p for b in boards if isinstance(b, dict) for p in b.get("done_plans", [])}
-    result["unreleased"] = unreleased(root, out_dir, done_plans)
+    if args.initiative:  # 待发布是全项目范围，只看一个专项时拿不到其他专项的验收状态
+        result["unreleased"] = {"skipped": "只看单个专项时不计算待发布和流程外改动；去掉 --initiative 再看"}
+    else:
+        done_plans = {p for b in boards if isinstance(b, dict) for p in b.get("done_plans", [])}
+        result["unreleased"] = unreleased(root, out_dir, done_plans)
     print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
 
 
@@ -885,17 +1030,22 @@ def merge_auto(old: str | None, auto: str, title: str) -> str:
     """把 AUTO 区换成新内容；old 为 None 时新建整份文件。标记不成对时抛 ValueError。"""
     if old is None:
         return f"# 看板 · {title}\n\n## 我的备注\n\n<!-- 手写区：这里的内容每次生成都原样保留 -->\n\n{auto}\n"
-    lines = old.lstrip("﻿").splitlines(keepends=True)
-    b = [i for i, ln in enumerate(lines) if ln.lstrip().startswith(BEGIN)]
-    e = [i for i, ln in enumerate(lines) if ln.lstrip().startswith(END)]
+    bom = "﻿" if old.startswith("﻿") else ""
+    body = old[len(bom):]
+    nl = "\r\n" if "\r\n" in body else "\n"  # 保留原文件的 BOM 和换行风格，标记外的内容一字不改
+    lines = body.splitlines(keepends=True)
+    plain = [ln.rstrip("\r\n") for ln in lines]
+    fenced = fenced_lines(plain)
+    b = [i for i, ln in enumerate(plain) if i not in fenced and BEGIN_RE.match(ln)]
+    e = [i for i, ln in enumerate(plain) if i not in fenced and END_RE.match(ln)]
     if len(b) != 1 or len(e) != 1 or b[0] > e[0]:
         raise ValueError("markers")
-    return "".join(lines[:b[0]]) + auto + "\n" + "".join(lines[e[0] + 1:])
+    return bom + "".join(lines[:b[0]]) + auto.replace("\n", nl) + nl + "".join(lines[e[0] + 1:])
 
 
 def ensure_gitignored(root: Path) -> str:
     """确保 kanban.md 不进 git：写本地的 .git/info/exclude，不改受版本管理的 .gitignore，
-    这样不会在 bmad-build 提交之后留下未提交的改动。返回 added / present / unignored / skipped。"""
+    这样不会在 bmad-build 提交之后留下未提交的改动。返回 added / present / unignored / skipped / failed。"""
     top = run(["git", "-C", str(root), "rev-parse", "--show-toplevel"])
     if top is None or top.returncode != 0:
         return "skipped"
@@ -915,9 +1065,11 @@ def ensure_gitignored(root: Path) -> str:
     path.parent.mkdir(parents=True, exist_ok=True)
     old = path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
     prefix = "" if not old or old.endswith("\n") else "\n"
+    pattern = re.sub(r"([*?\[\]\\!#])", r"\\\1", pre.stdout.strip())  # 路径里的通配字符要转义
     with path.open("a", encoding="utf-8") as fh:
-        fh.write(f"{prefix}/{pre.stdout.strip()}kanban.md\n")
-    return "added"
+        fh.write(f"{prefix}/{pattern}kanban.md\n")
+    chk = run(["git", "-C", str(root), "check-ignore", "-q", "kanban.md"])
+    return "added" if chk is not None and chk.returncode == 0 else "failed"
 
 
 @contextlib.contextmanager
@@ -951,22 +1103,32 @@ def cmd_write(args) -> None:
             f"> 生成于 {ts}，来源 `/bmadx-kanban`。改状态请找 Sofia（bmad-agent-po），改完重新生成。\n\n"
             f"{block}\n{END} -->")
     path = root / "kanban.md"
+    tracked = run(["git", "-C", str(root), "ls-files", "--error-unmatch", "--", "kanban.md"])
+    if tracked is not None and tracked.returncode == 0:
+        fail("kanban.md 已被 git 跟踪，写入会让工作区出现未提交的改动（挡住下一次 bmad-build）；"
+             "先运行 git rm --cached kanban.md 并提交。未做任何改动", 3)
     with locked(root):
         created = not path.exists()
         try:
-            text = merge_auto(None if created else read(path), auto, cfg["project_name"])
+            old = None if created else path.read_bytes().decode("utf-8")
+            text = merge_auto(old, auto, cfg["project_name"])
+        except UnicodeDecodeError:
+            fail("kanban.md 不是 UTF-8 编码；未做任何改动")
         except ValueError:
-            fail("kanban.md 已存在，但找不到唯一一对 BEGIN AUTO / END AUTO 标记；未做任何改动", 2)
+            fail("kanban.md 已存在，但在代码块外找不到唯一一对 BEGIN AUTO / END AUTO 标记；未做任何改动", 2)
+        try:  # 先处理忽略规则，失败时看板还没动
+            ignored = ensure_gitignored(root)
+        except OSError as e:
+            fail(f"无法写本地忽略规则（{e}）；未做任何改动")
         fd, tmp = tempfile.mkstemp(dir=root, prefix=".kanban.", suffix=".tmp")
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
                 fh.write(text)
             os.replace(tmp, path)
         finally:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(tmp)
-    print(json.dumps({"kanban": rel(root, path), "created": created, "gitignore": ensure_gitignored(root)},
-                     ensure_ascii=False))
+    print(json.dumps({"kanban": rel(root, path), "created": created, "gitignore": ignored}, ensure_ascii=False))
 
 
 def main() -> None:

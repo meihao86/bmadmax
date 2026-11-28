@@ -477,3 +477,275 @@ def test_collect_plan_unsettled_and_notes_text(tmp_path):
     assert [u["line"] for u in out["plan_unsettled"]] == [14, 16]
     assert out["plan_unsettled"][0]["ticket"] == "1.2"
     assert "缓存放内存" in out["plan_notes"][0]["text"]
+
+
+# ---------- 按 codex 审查补的回归测试 ----------
+
+def head(root: Path) -> str:
+    return subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def flags_of(u: dict) -> dict:
+    return {e["title"]: {k for k in ("shipped_earlier", "no_impl", "rework", "plan_deleted") if e.get(k)}
+            for c in kanban.CATEGORIES for e in u["entries"][c]}
+
+
+def base_repo(tmp_path: Path, tag_name: str = "v1.0.0") -> Path:
+    root = git_repo(tmp_path)
+    write(root, "a", "1\n")
+    commit_all(root, "feat: base")
+    tag(root, tag_name)
+    return root
+
+
+def test_unreleased_breaking_from_unaccepted_plan(tmp_path):
+    root = base_repo(tmp_path)
+    plan(root, P + "story-x-plan.md", "X", "built")
+    write(root, "src/x.py", "1\n")
+    commit_all(root, "feat!: 改接口")
+    write(root, "src/y.py", "1\n")
+    commit_all(root, "fix: 其他")
+    u = kanban.unreleased(root, root / "_bmad-output")
+    assert titles(u) == {"fixed": ["其他"]}  # 未验收的工单不进普通条目
+    assert [(b["title"], b.get("unaccepted")) for b in u["breaking"]] == [("改接口", True)]  # 但破坏性变更不漏
+    assert u["suggested_bump"] == "major"
+
+
+def test_unreleased_ignored_output_dir_lists_commits_once(tmp_path):
+    root = git_repo(tmp_path)
+    write(root, ".gitignore", "_bmad-output/\n")
+    write(root, "a", "1\n")
+    commit_all(root, "feat: base")
+    tag(root, "v1.0.0")
+    plan(root, P + "story-y-plan.md", "Y", "done")
+    write(root, "src/y.py", "1\n")
+    commit_all(root, "feat: Y 功能")
+    u = kanban.unreleased(root, root / "_bmad-output")
+    assert titles(u) == {"added": ["Y 功能"]} and flags_of(u) == {"Y 功能": set()}
+    assert [p["title"] for p in u["untracked_plans"]] == ["Y"] and u["warnings"]
+
+
+def test_unreleased_plan_without_impl_is_not_shipped_earlier(tmp_path):
+    root = base_repo(tmp_path)
+    plan(root, "_bmad-output/i/plan-z.md", "Z", "built", ticket="")
+    commit_all(root, "docs: 只有 plan")
+    assert flags_of(kanban.unreleased(root, root / "_bmad-output")) == {"Z": {"no_impl"}}
+
+
+def test_unreleased_deleted_plan_keeps_commit(tmp_path):
+    root = base_repo(tmp_path)
+    p = plan(root, P + "story-d-plan.md", "D", "done")
+    write(root, "src/d.py", "1\n")
+    commit_all(root, "feat!: D 改协议")
+    p.unlink()
+    commit_all(root, "chore: 清理 plan")
+    u = kanban.unreleased(root, root / "_bmad-output")
+    assert titles(u) == {"added": ["D 改协议"]} and [b["title"] for b in u["breaking"]] == ["D 改协议"]
+    assert flags_of(u)["D 改协议"] == {"plan_deleted"}
+    assert u["off_flow"] == []  # 走过流程的提交不算流程外
+
+
+def test_unreleased_revert_of_revert_restores(tmp_path):
+    root = base_repo(tmp_path)
+    write(root, "b", "1\n")
+    commit_all(root, "feat: 功能B")
+    s1 = head(root)
+    (root / "b").unlink()
+    commit_all(root, 'Revert "feat: 功能B"', f"This reverts commit {s1}.")
+    s2 = head(root)
+    write(root, "b", "1\n")
+    commit_all(root, 'Revert "Revert "feat: 功能B""', f"This reverts commit {s2}.")
+    assert titles(kanban.unreleased(root, root / "_bmad-output")) == {"added": ["功能B"]}
+
+
+def test_unreleased_picks_highest_tag_across_prefixes(tmp_path):
+    root = base_repo(tmp_path)
+    write(root, "b", "1\n")
+    commit_all(root, "feat: b")
+    tag(root, "2.0.0")
+    write(root, "c", "1\n")
+    commit_all(root, "fix: c")
+    u = kanban.unreleased(root, root / "_bmad-output")
+    assert u["last_tag"] == "2.0.0" and u["suggested_version"] == "2.0.1"
+
+
+def test_unreleased_prerelease_tag(tmp_path):
+    root = base_repo(tmp_path)
+    write(root, "b", "1\n")
+    commit_all(root, "feat: b")
+    tag(root, "v1.1.0-rc.1")
+    write(root, "c", "1\n")
+    commit_all(root, "fix: c")
+    u = kanban.unreleased(root, root / "_bmad-output")
+    assert u["last_tag"] == "v1.1.0-rc.1" and titles(u) == {"fixed": ["c"]}
+    assert (u["suggested_bump"], u["suggested_version"]) == ("release", "v1.1.0")
+
+
+def test_semver_key_order():
+    tags = ["v1.0.0", "1.1.0-rc.2", "v1.1.0-rc.10", "1.1.0", "v1.1.0-beta", "x1.2.0", "v1.2.0+build"]
+    valid = sorted((t for t in tags if kanban.semver_key(t)), key=kanban.semver_key)
+    assert valid == ["v1.0.0", "v1.1.0-beta", "1.1.0-rc.2", "v1.1.0-rc.10", "1.1.0"]  # SemVer：beta < rc，rc.2 < rc.10
+
+
+def test_unreleased_output_folder_is_root(tmp_path):
+    root = base_repo(tmp_path)
+    plan(root, "plan-w.md", "W", "built", ticket="")
+    write(root, "src/w.py", "1\n")
+    commit_all(root, "feat: W")
+    u = kanban.unreleased(root, root)
+    assert titles(u) == {"added": ["W"]} and u["entries"]["added"][0]["source"] == "plan"
+
+
+def test_unreleased_tracker_done_not_repeated_after_release(tmp_path):
+    root = git_repo(tmp_path)
+    p = plan(root, P + "story-a-plan.md", "A", "built", ticket="1")
+    write(root, "src/a.py", "1\n")
+    commit_all(root, "feat: a")
+    write(root, "CHANGELOG.md", "## [1.0.0]\n### 新增\n- A（工单 1）\n")
+    commit_all(root, "chore(release): 发布 v1.0.0")
+    tag(root, "v1.0.0")
+    done = {kanban.rel(root, p)}  # 外部看板标了 done，本地 plan 仍是 built
+    assert titles(kanban.unreleased(root, root / "_bmad-output", done_plans=done)) == {}
+
+
+def test_unreleased_reports_evil_merge(tmp_path):
+    root = base_repo(tmp_path)
+    g = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run([*g, "checkout", "-qb", "side"], check=True)
+    write(root, "s", "1\n")
+    commit_all(root, "feat: side")
+    subprocess.run([*g, "checkout", "-q", "-"], check=True)
+    subprocess.run([*g, "merge", "-q", "--no-ff", "--no-commit", "side"], check=True)
+    write(root, "fixup.py", "1\n")  # 合并时另外加的改动
+    subprocess.run([*g, "add", "-A"], check=True)
+    subprocess.run([*g, "commit", "-qm", "Merge branch side"], check=True)
+    u = kanban.unreleased(root, root / "_bmad-output")
+    assert titles(u) == {"added": ["side"]}
+    assert [(m["subject"], m["files"]) for m in u["merge_changes"]] == [("Merge branch side", ["fixup.py"])]
+
+
+def test_project_version_reads_bmod_record(tmp_path):
+    write(tmp_path, "skills/x/bmod-x/bmod.toml", '[bmod]\ncode = "x"\nversion = "0.3.0"\n')
+    write(tmp_path, ".claude/skills/bmod-method/bmod.toml", '[bmod]\nversion = "6.13.0"\n')
+    assert kanban.project_version(tmp_path) == ("0.3.0", "skills/x/bmod-x/bmod.toml")
+
+
+def test_board_to_accept_excludes_tracker_done():
+    b = kanban.board({"ready": []}, {"tickets": [row("1.1", status="built", state="done"),
+                                                 row("1.2", status="built", state="review")]}, {})
+    assert [r["ref"] for r in b["columns"]["to_accept"]] == ["1.2"] and b["counts"]["done"] == 1
+
+
+def test_plan_index_normalizes_ticket_ids(tmp_path):
+    write(tmp_path, "epic-a/tickets/story-x-plan.md", "---\nticket: '001'\nstatus: built\n---\n")
+    idx = kanban.plan_index(tmp_path, tmp_path)
+    assert kanban.plan_key(row("1.1")) in idx
+
+
+def test_headings_respect_fence_length():
+    lines = ["## A", "````md", "```", "## 示例", "```", "````", "正文", "## B"]
+    assert kanban.headings(lines) == {0: (2, "A"), 7: (2, "B")}
+
+
+def test_plan_reviews_only_inside_code_review(tmp_path):
+    p = write(tmp_path, "story-x-plan.md",
+              "---\nstatus: built\n---\n## Implementation Notes\n- [ ] [Review][Patch] 笔记里的不算\n"
+              "## Code Review\n```\n- [ ] [Review][Patch] 示例\n```\n<!-- - [ ] [Review][Patch] 注释 -->\n"
+              "- [ ] [Review][Decision] 真的\n")
+    assert [r["text"] for r in kanban.collect(tmp_path, [p])["plan_reviews"]] == ["真的"]
+
+
+def test_merge_preserves_bom_and_crlf():
+    old = "﻿# 看板\r\n## 我的备注\r\nNOTE\r\n<!-- BEGIN AUTO x -->\r\nold\r\n<!-- END AUTO -->\r\nTAIL\r\n"
+    out = kanban.merge_auto(old, AUTO, "p")
+    assert out.startswith("﻿# 看板\r\n## 我的备注\r\nNOTE\r\n") and out.endswith("-->\r\nTAIL\r\n")
+    assert "old" not in out and "\n" not in out.replace("\r\n", "")
+
+
+def test_merge_ignores_markers_in_code_block():
+    old = (f"# t\n```\n{kanban.BEGIN} 示例 -->\n```\n{kanban.BEGIN} x -->\nold\n{kanban.END} -->\n")
+    out = kanban.merge_auto(old, AUTO, "p")
+    assert "示例" in out and "old" not in out
+
+
+def test_gitignore_escapes_glob_chars(tmp_path):
+    root = git_repo(tmp_path)
+    sub = root / "app[old]"
+    sub.mkdir()
+    write(sub, "kanban.md", "x")
+    assert kanban.ensure_gitignored(sub) == "added"
+    st = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=all"],
+                        capture_output=True, text=True, check=True).stdout
+    assert "kanban.md" not in st
+
+
+# ---------- CLI：write 的退出码与实际文件状态一致；scan 走真实的 tickets.py ----------
+
+BMAD = Path(__file__).resolve().parents[1] / "_bmad"
+needs_bmad = pytest.mark.skipif(not (BMAD / "method/scripts/tickets.py").is_file(),
+                                reason="仓库里没有本地安装的 _bmad/（被 git 忽略），跳过集成测试")
+
+
+def bmad_project(tmp_path: Path) -> Path:
+    import shutil
+    root = git_repo(tmp_path / "proj")
+    shutil.copytree(BMAD, root / "_bmad")
+    return root
+
+
+def cli(root: Path, *args: str, stdin: str = "") -> subprocess.CompletedProcess:
+    return subprocess.run(["uv", "run", "-q", str(SCRIPT), *args], check=False, cwd=root, input=stdin,
+                          capture_output=True, text=True, timeout=300)
+
+
+@needs_bmad
+def test_cli_write_refuses_tracked_kanban(tmp_path):
+    root = bmad_project(tmp_path)
+    write(root, "kanban.md", "mine\n")
+    subprocess.run(["git", "-C", str(root), "add", "kanban.md"], check=True)
+    r = cli(root, "write", "--block", "-", stdin="正文\n")
+    assert r.returncode == 3 and (root / "kanban.md").read_text(encoding="utf-8") == "mine\n"
+
+
+@needs_bmad
+def test_cli_write_exclude_failure_changes_nothing(tmp_path):
+    root = bmad_project(tmp_path)
+    ex = root / ".git/info/exclude"
+    ex.unlink(missing_ok=True)
+    ex.mkdir()  # 让写忽略规则失败
+    r = cli(root, "write", "--block", "-", stdin="正文\n")
+    assert r.returncode == 1 and not (root / "kanban.md").exists()
+
+
+@needs_bmad
+def test_cli_scan_with_real_ticket_tree(tmp_path):
+    root = bmad_project(tmp_path)
+    i = "_bmad-output/initiative-x/"
+    write(root, i + "initiative-x.md", "---\ntype: initiative\ntitle: X\n---\n# X\n")
+    write(root, i + "tickets/tickets.toml", '[[epic]]\nid = 1\nslug = "epic-a"\ntitle = "A"\n')
+    write(root, i + "tickets/epic-a/epic-a.md", "---\ntype: epic\nid: 1\ntitle: A\n---\n# A\n")
+    write(root, i + "tickets/epic-a/tickets/tickets.toml",
+          '[[entry]]\nid = 1\ntype = "story"\ntitle = "One"\n\n[[entry]]\nid = 2\ntype = "story"\ntitle = "Two"\n')
+    write(root, i + "tickets/epic-a/tickets/story-one-plan.md",
+          '---\ntitle: One\ntype: feature\nticket: "001"\nstatus: built\n---\n## Code Review\n\n'
+          "- [ ] [Review][Patch] 修空指针\n")
+    write(root, i + "deferred-work.md", "## Deferred from: 手动记录 (2026-11-28)\n\n- 多币种\n")
+    r = cli(root, "scan")
+    assert r.returncode == 0, r.stderr
+    init = json.loads(r.stdout)["initiatives"][0]
+    cols = init["board"]["columns"]
+    assert [(x["ref"], x["plan"].endswith("story-one-plan.md")) for x in cols["to_accept"]] == [("1.1", True)]
+    assert [x["ref"] for x in cols["ready_to_start"]] == ["1.2"]
+    assert [x["text"] for x in init["items"]["plan_reviews"]] == ["修空指针"]
+    assert [x["text"] for x in init["items"]["deferred_work"]] == ["多币种"]
+
+
+def test_unreleased_revert_with_abbreviated_sha(tmp_path):
+    root = base_repo(tmp_path)
+    write(root, "b", "1\n")
+    commit_all(root, "feat: 试验")
+    s1 = head(root)
+    (root / "b").unlink()
+    commit_all(root, 'Revert "feat: 试验"', f"This reverts commit {s1[:10]}.")
+    assert titles(kanban.unreleased(root, root / "_bmad-output")) == {}

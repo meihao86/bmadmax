@@ -23,7 +23,7 @@ description: 汇总 BMad 项目的进度、待澄清、注意事项、暂缓事�
 uv run "{skill-root}/scripts/kanban.py" scan
 ```
 
-用户给了 initiative 名称时加 `--initiative <名称>`（可省略 `initiative-` 前缀），这时只扫这一个，不含「未归属」。
+用户给了 initiative 名称时加 `--initiative <名称>`（可省略 `initiative-` 前缀），这时只扫这一个，不含「未归属」，也不计算待发布和流程外改动。
 
 - 输出报错 `没有 _bmad/` 时：告诉用户先运行 `bmad setup`，停下。
 - 其他非零退出：原样转述错误，停下。
@@ -53,8 +53,9 @@ KANBAN
 
 - 文件不存在时会新建，带标题和「我的备注」手写区。
 - 退出码 1：什么都没改。正文为空或含 AUTO 标记时，修正正文后重试一次；其他错误原样转述，停下。不要改为直接编辑 `kanban.md`。
-- 退出码 2（`kanban.md` 已存在但找不到唯一一对 AUTO 标记）：什么都没改。有人在场时，问用户是在文件末尾追加一对新标记，还是由用户自己先整理文件，得到答复前不要再写；无人值守时只在汇报里说明。
-- 输出 JSON 的 `gitignore`：`added` 表示已把 `kanban.md` 加进本地的 `.git/info/exclude`；`unignored` 表示用户在 `.gitignore` 里明确写了不忽略它，没有改动。两种情况都在汇报中说明。
+- 退出码 3（`kanban.md` 已被 git 跟踪）：什么都没改。写入会让工作区出现未提交的改动，挡住下一次 `bmad-build`。告诉用户运行 `git rm --cached kanban.md` 并提交后再刷新；不要替用户执行，无人值守时只在汇报里说明。
+- 退出码 2（`kanban.md` 已存在，但在代码块外找不到唯一一对 AUTO 标记）：什么都没改。有人在场时，问用户是在文件末尾追加一对新标记，还是由用户自己先整理文件，得到答复前不要再写；无人值守时只在汇报里说明。
+- 输出 JSON 的 `gitignore`：`added` 表示已把 `kanban.md` 加进本地的 `.git/info/exclude`；`unignored` 表示用户在 `.gitignore` 里明确写了不忽略它，没有改动；`failed` 表示加了规则但 git 仍不忽略它，请用户检查忽略规则。这三种情况都在汇报中说明。
 
 ## 汇报
 

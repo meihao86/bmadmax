@@ -8,21 +8,6 @@
 | `bmadx-kanban` | 由 `bmadx-install` 装进项目。运行 `/bmadx-kanban`，把进度、待澄清、暂缓事项、复盘遗留和待发布改动汇总到项目根目录的 `kanban.md` |
 | `bmadx-release` | 由 `bmadx-install` 装进项目。运行 `/bmadx-release` 手动发版：建议版本号，经你确认后写入 `CHANGELOG.md`、更新版本号、本地提交并打 tag，不 push |
 
-`/bmadx-install` 会依次：
-
-- 初始化 git（已是仓库就跳过）
-- 安装 BMad 的 core-tools 与 method（装当时的最新版，不锁定；版本和 bmadx 已验证的 6.13 不一致时提醒你）
-- 把 bmadx 模块（模块记录 `bmod-bmadx`、`bmadx-kanban`、`bmadx-release`）装进项目
-- 把实现子代理固定为 sonnet 模型、medium 思考程度
-- 让 `bmad-build` 与 `bmad-retrospective` 完成后自动刷新看板
-- 在 `AGENTS.md` 写入中文术语与记录约定（`CLAUDE.md` 通过 `@AGENTS.md` 引用）
-- 执行 `bmad setup`（项目里还有改名前的 `bmad-max-kanban`、`bmad-max-release` 时，它会问你要不要删）
-- 已有代码的项目，问你要不要运行 `bmad-project-context` 建立项目规则（空项目跳过）
-
-`bmadx-kanban` 只读，不改任何工单。看板「资料索引」会列出项目记忆；用 Claude Code 时，也列出它在本机的自动记忆（`~/.claude/projects/…/memory/`）。其他 agent 的私有记忆没法按项目读取，所以不列，项目相关的事请说「记住：……」写进项目记忆。项目记忆在产出目录里：项目的 `.gitignore` 忽略了产出目录时，它也不进 git，只在本机共用。`kanban.md` 里「我的备注」下面是你的手写区，每次刷新都原样保留。`kanban.md` 会被写进本地的 `.git/info/exclude`（不改受版本管理的 `.gitignore`），所以手写内容不受 git 版本管理，重要的内容请另外保存。
-
-发版分两部分：看板「六、待发布」列出上次发版（上一个版本 tag）以来可发布的改动，这份清单就是下个版本 changelog 的草稿；要发版时运行 `/bmadx-release`，确认后才写入 `CHANGELOG.md`、改版本号、提交并打 tag。平时不改 `CHANGELOG.md`，这样工作区不会留下未提交的改动，也就不会挡住下一次 `bmad-build`（它要求工作区干净才开始）。
-
 ## 安装
 
 需要 Node.js（`npx`）和 [uv](https://docs.astral.sh/uv/)。
@@ -47,6 +32,23 @@ npx skills add meihao86/bmadmax/skills/bmadx/bmadx-install -g --agent claude-cod
 ```bash
 npx skills add meihao86/bmadmax/skills/bmadx/bmadx-install --list
 ```
+
+## 安装后会发生什么
+
+`/bmadx-install` 会依次：
+
+- 初始化 git（已是仓库就跳过）
+- 安装 BMad 的 core-tools 与 method（装当时的最新版，不锁定；版本和 bmadx 已验证的 6.13 不一致时提醒你）
+- 把 bmadx 模块（模块记录 `bmod-bmadx`、`bmadx-kanban`、`bmadx-release`）装进项目
+- 把实现子代理固定为 sonnet 模型、medium 思考程度
+- 让 `bmad-build` 与 `bmad-retrospective` 完成后自动刷新看板
+- 在 `AGENTS.md` 写入中文术语与记录约定（`CLAUDE.md` 通过 `@AGENTS.md` 引用）
+- 执行 `bmad setup`（项目里还有改名前的 `bmad-max-kanban`、`bmad-max-release` 时，它会问你要不要删）
+- 已有代码的项目，问你要不要运行 `bmad-project-context` 建立项目规则（空项目跳过）
+
+`bmadx-kanban` 只读，不改任何工单。看板「资料索引」会列出项目记忆；用 Claude Code 时，也列出它在本机的自动记忆（`~/.claude/projects/…/memory/`）。其他 agent 的私有记忆没法按项目读取，所以不列，项目相关的事请说「记住：……」写进项目记忆。项目记忆在产出目录里：项目的 `.gitignore` 忽略了产出目录时，它也不进 git，只在本机共用。`kanban.md` 里「我的备注」下面是你的手写区，每次刷新都原样保留。`kanban.md` 会被写进本地的 `.git/info/exclude`（不改受版本管理的 `.gitignore`），所以手写内容不受 git 版本管理，重要的内容请另外保存。
+
+发版分两部分：看板「六、待发布」列出上次发版（上一个版本 tag）以来可发布的改动，这份清单就是下个版本 changelog 的草稿；要发版时运行 `/bmadx-release`，确认后才写入 `CHANGELOG.md`、改版本号、提交并打 tag。平时不改 `CHANGELOG.md`，这样工作区不会留下未提交的改动，也就不会挡住下一次 `bmad-build`（它要求工作区干净才开始）。
 
 ## 中文术语与记录约定
 

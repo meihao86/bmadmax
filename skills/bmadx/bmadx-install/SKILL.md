@@ -67,7 +67,7 @@ BMad 的 `bmad-build` 与 `bmad-build-auto` 都通过 `workflow.implementation_h
 
 ```toml
 implementation_handoff = """
-Launch a subagent with no prior conversation context. If your subagent tool lets you choose the model and reasoning effort (in Claude Code, the Agent tool's `model` and `effort` parameters), set the model to sonnet and the effort to medium (the user has explicitly asked for exactly these two settings; do not change them). If it does not, launch the subagent with its defaults and say so in your report. Give it this prompt:
+Launch a subagent with no prior conversation context. If your subagent tool lets you choose the model and reasoning effort (in Claude Code, the Agent tool's `model` and `effort` parameters) and offers sonnet and medium, set the model to sonnet and the effort to medium (the user has explicitly asked for exactly these two settings; do not substitute others). If it does not, or either value is not available, launch the subagent with its defaults and say so in your report. Give it this prompt:
 
 > Read {plan_file} fully and implement it — the plan is the sole source of truth. Load every file listed in its frontmatter `context:` before you start.
 >
@@ -75,7 +75,7 @@ Launch a subagent with no prior conversation context. If your subagent tool lets
 """
 ```
 
-HANDOFF 的引用段照抄自 BMad 6.13 `bmad-build/customize.toml` 里 `implementation_handoff` 的默认值。写入前对照项目里装好的 `.claude/skills/bmad-build/customize.toml`：默认值的引用段已经变了时，按新版引用段更新 HANDOFF，只保留关于模型和思考程度的那几句，并在汇报里说明。
+HANDOFF 的引用段照抄自 BMad 6.13 `bmad-build/customize.toml` 里 `implementation_handoff` 的默认值。写入前分别对照项目里装好的 `bmad-build/customize.toml` 和 `bmad-build-auto/customize.toml`：哪个的默认值引用段已经变了，就按它的新版引用段生成写给它的 HANDOFF，只保留关于模型和思考程度的那几句，并在汇报里说明。
 
 ### 4.2 完成后自动刷新看板
 
@@ -95,7 +95,8 @@ on_complete = "Run the bmadx-kanban skill to refresh kanban.md in the project ro
 
 规则：
 - 目标文件已存在时先读，只增改上表列出的键，保留其他已有配置，不要整体覆盖。
-- 已有的 `implementation_handoff` 或 `on_complete` 不是空值、也不等于 HANDOFF 或 ON_COMPLETE 时，不要覆盖，在汇报里说明，由用户决定怎么合并。例外：它是本技能旧版写入的内容（`implementation_handoff` 以 `Launch a subagent with no prior conversation context. Call the Agent tool with` 开头；`on_complete` 以 `Run the bmad-max-kanban skill to refresh kanban.md` 开头，这是改名前的旧版）时直接换成新版。
+- 先核对键还在：在项目里装好的 `bmad-build`、`bmad-build-auto`、`bmad-retrospective` 的 `customize.toml` 的 `[workflow]` 下，确认上表要写的键（`implementation_handoff`、`on_complete`）都有声明。某个技能已经没有这个键时，不要给它写这个键（写了也不会生效），在汇报里说明哪个功能因此不可用。
+- 已有的 `implementation_handoff` 或 `on_complete` 不是空值、也不等于 HANDOFF 或 ON_COMPLETE 时，不要覆盖，在汇报里说明，由用户决定怎么合并。例外：它是本技能旧版写入的内容时直接换成新版。旧版指：`implementation_handoff` 以 `Launch a subagent with no prior conversation context. Call the Agent tool with` 或 `Launch a subagent with no prior conversation context. If your subagent tool lets you choose the model and reasoning effort` 开头；`on_complete` 以 `Run the bmad-max-kanban skill to refresh kanban.md` 开头（改名前的旧版）。
 - 已有文件里 `workflow` 的键写成了点号形式（`workflow.on_complete = ...`）或已有 `[workflow]` 表时，把键写进同一处，不要再新建一个 `[workflow]` 表，否则 TOML 会因重复定义而无效。写完用 `uv run python -c "import tomllib,sys; tomllib.load(open(sys.argv[1],'rb'))" <文件>` 确认能解析。
 - `bmad-build-auto` 不加 ON_COMPLETE：编排器常同时跑多个 `bmad-build-auto`，同时重写 `kanban.md` 会互相覆盖；批量跑完后手动运行 `/bmadx-kanban`。
 - 不要动 `.claude/skills/` 里的 `customize.toml`（每次更新都会被覆盖）。
@@ -104,6 +105,14 @@ on_complete = "Run the bmadx-kanban skill to refresh kanban.md in the project ro
 ## 5. 写入术语与记录约定
 
 在项目根目录的 `AGENTS.md` 里写入下面这个区块（含首尾两行标记），让所有 AI 工具统一理解这几个词和「记暂缓 / 记待办」的去处：
+
+写入规则（先看规则，再写下面的区块）：
+- `AGENTS.md` 不存在就新建，内容只有这个区块。
+- `AGENTS.md` 已存在、两个标记各出现一次且开始标记在前：替换从开始标记到结束标记的整段内容（含这两行标记）。两个标记都没有：把区块追加到文件末尾。标记只有一个、重复出现或顺序颠倒：不改动 `AGENTS.md`，在汇报里说明，请用户先整理。改名前的旧区块（`<!-- bmad-max:glossary -->` 到 `<!-- /bmad-max:glossary -->`）按同样的规则处理：成对时整段换成新区块，并在汇报里说明；新旧区块都在时，删掉旧区块。区块外的内容一律不动，`bmad-project-context` 维护的 `<!-- bmad:context -->` 区块也不动。
+- `CLAUDE.md`：不存在就新建，内容只有一行 `@AGENTS.md`；已存在但没有单独一行 `@AGENTS.md` 时，在文件开头加上这一行，其余内容不动；已有这一行就不改。
+- 不要把区块写进 `CLAUDE.md`；`CLAUDE.md` 里已经有 `bmadx:glossary` 或改名前的 `bmad-max:glossary` 区块时，删掉这个区块（含标记），并在汇报里说明。删除前按 `AGENTS.md` 的规则校验标记：两个标记各出现一次且开始标记在前才删；只有一个、重复或顺序颠倒时不改 `CLAUDE.md`，在汇报里说明，请用户先整理。
+
+区块内容：
 
 ```markdown
 <!-- bmadx:glossary -->
@@ -123,30 +132,26 @@ on_complete = "Run the bmadx-kanban skill to refresh kanban.md in the project ro
 <!-- /bmadx:glossary -->
 ```
 
-规则：
-- `AGENTS.md` 不存在就新建，内容只有这个区块。
-- `AGENTS.md` 已存在、两个标记各出现一次且开始标记在前：替换从开始标记到结束标记的整段内容（含这两行标记）。两个标记都没有：把区块追加到文件末尾。标记只有一个、重复出现或顺序颠倒：不改动 `AGENTS.md`，在汇报里说明，请用户先整理。改名前的旧区块（`<!-- bmad-max:glossary -->` 到 `<!-- /bmad-max:glossary -->`）按同样的规则处理：成对时整段换成新区块，并在汇报里说明；新旧区块都在时，删掉旧区块。区块外的内容一律不动，`bmad-project-context` 维护的 `<!-- bmad:context -->` 区块也不动。
-- `CLAUDE.md`：不存在就新建，内容只有一行 `@AGENTS.md`；已存在但没有单独一行 `@AGENTS.md` 时，在文件开头加上这一行，其余内容不动；已有这一行就不改。
-- 不要把区块写进 `CLAUDE.md`；`CLAUDE.md` 里已经有 `bmadx:glossary` 或改名前的 `bmad-max:glossary` 区块时，删掉这个区块（含标记），并在汇报里说明。
-
 ## 6. 执行 bmad setup
 
 前 5 步全部完成后，用 Skill 工具调用 `bmad`，参数为「setup」（首次安装和重装都用这个参数），并严格按其 `references/setup.md` 的流程走：先 `--status` 检查，再按需 Fix（配置问题逐条询问用户、写入 `_bmad`）。
 
 规则：
-- 不要用 bmad setup 以外的方式写 `_bmad`。
+- `_bmad/` 下除了第 4 步的三个覆盖文件（由本技能负责），其他内容都只由 bmad setup 写，不要用别的方式写。
 - setup 只会补充 `_bmad/scripts` 与配置，不会改动第 4 步写的 `_bmad/custom/*.toml`；完成后确认这三个文件仍在且内容未变。
 - setup 里的删除、迁移类操作仍须先问用户。
+- setup 可能会更新 BMad：完成后按第 2 步的方法重新读 core-tools 和 method 的版本，汇报和版本提醒以这次读到的为准。
 
 ## 7. 建立项目规则（可选）
 
 bmad setup 完成后，按项目情况决定是否运行 `bmad-project-context`。它是对话式的，每次写入都要用户批准，所以不要自动运行。
 
+**无人值守运行**：不运行，只在汇报里提醒，下面的判断都跳过。
+
 先判断项目里有没有已有内容：运行 `git ls-files --cached --others --exclude-standard`，去掉 `.claude/`、`.agents/`、`_bmad/`、`_bmad-output/` 下的文件，以及 `AGENTS.md`、`CLAUDE.md`、`kanban.md`、`.gitignore`、`skills-lock.json`，看还剩不剩文件。
 
 - **有剩余文件（已有代码或文档的项目）**：问用户「要现在运行 bmad-project-context 建立项目规则吗？」。用户同意时，用 Skill 工具调用 `bmad-project-context`，并在调用时说明：`AGENTS.md` 里的 `<!-- bmadx:glossary -->` 区块由 bmadx-install 维护，保持原样，不要并入、改写、移动或列进改动清单。用户拒绝时跳过，在汇报里提醒以后可以运行 `/bmad-project-context`。
 - **没有剩余文件（空项目）**：不运行。在汇报里提醒：写好专项（initiative）后再运行 `/bmad-project-context`，它会以专项文件为依据建立规则。
-- **无人值守运行**：不运行，只在汇报里提醒。
 
 ## 汇报
 
@@ -154,8 +159,9 @@ bmad setup 完成后，按项目情况决定是否运行 `bmad-project-context`�
 
 汇报字段：
 - git：新建还是已存在
-- 两组 BMad skills 各装了几个（或已是最新），以及 core-tools、method 的版本号；和已验证的 6.13 不一致时附上第 2 步的提醒
-- bmadx-kanban、bmadx-release 是否装上
+- 两组 BMad skills 各装了几个（或已是最新）
+- core-tools、method 各自的版本号（第 6 步之后读到的）；任一个读不到或和已验证的 6.13 不一致，都附上第 2 步的提醒
+- bmadx 模块（`bmod-bmadx`、bmadx-kanban、bmadx-release）是否装上
 - 三个覆盖文件：各自新建、更新还是因冲突未改
 - `AGENTS.md` 术语区块：新建、追加、替换，还是因标记不成对未改
 - `CLAUDE.md`：是否新增了 `@AGENTS.md` 引用、是否删除了旧区块
