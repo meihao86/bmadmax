@@ -1,6 +1,6 @@
 ---
 name: bmadx-install
-description: 一键为当前项目装好 BMad：初始化 git、安装 core-tools 与 method 两组 skills，以及 bmadx-kanban 看板和 bmadx-release 发版两个技能，把实现子代理固定为 sonnet 模型、medium 思考程度，写入中文术语与记录约定，最后执行 bmad setup。用户输入 /bmadx-install 或说「bmadx-install」「一键装 bmad」时使用。
+description: 一键为当前项目装好 BMad：初始化 git、安装 core-tools 与 method 两组 skills，以及 bmadx-kanban 看板和 bmadx-release 发版两个技能，按客户端指定实现子代理的模型（Claude Code 用 sonnet、Codex 用 terra、Antigravity 用 hydrogen，其他客户端沿用当前会话的模型）和 medium 思考程度，写入中文术语与记录约定，最后执行 bmad setup。用户输入 /bmadx-install 或说「bmadx-install」「一键装 bmad」时使用。
 disable-model-invocation: true
 ---
 
@@ -61,19 +61,26 @@ npx skills add meihao86/bmadmax/skills/bmadx/bmadx-release --agent claude-code c
 
 用 BMad 的项目级自定义覆盖默认值：字符串值整体替换默认值，不做合并。项目根目录下没有 `_bmad/custom/` 时先创建，再写入下面 3 个文件。每个文件是 TOML，以 `[workflow]` 表开头，下面接 4.3 表里列出的键。
 
-### 4.1 固定实现子代理：模型 sonnet、思考程度 medium
+### 4.1 指定实现子代理的模型和思考程度
 
 BMad 的 `bmad-build` 与 `bmad-build-auto` 都通过 `workflow.implementation_handoff` 派实现子代理。下面这段（记为 HANDOFF）要写进 `bmad-build.toml` 和 `bmad-build-auto.toml`：
 
 ```toml
 implementation_handoff = """
-Launch a subagent with no prior conversation context. If your subagent tool lets you choose the model and reasoning effort (in Claude Code, the Agent tool's `model` and `effort` parameters) and offers sonnet and medium, set the model to sonnet and the effort to medium (the user has explicitly asked for exactly these two settings; do not substitute others). If it does not, or either value is not available, launch the subagent with its defaults and say so in your report. Give it this prompt:
+Launch a subagent with no prior conversation context. Choose its model by the host you are running in, and set model and reasoning effort only where your subagent tool lets you:
+- Claude Code: model `sonnet`, reasoning effort `medium` (the Agent tool's `model` and `effort` parameters).
+- Codex: model `terra`, reasoning effort `medium`.
+- Antigravity: model `hydrogen`, reasoning effort `medium`.
+- Any other host: do not pick a model; the subagent keeps the same model as this session. Set reasoning effort to `medium` only if the tool lets you set it on its own.
+The user chose these settings explicitly; do not substitute other models. If the tool cannot choose the model, or the named model or effort is not available, launch the subagent with the same model as this session (or the tool's defaults if it cannot choose at all) and say so in your report. Give it this prompt:
 
 > Read {plan_file} fully and implement it — the plan is the sole source of truth. Load every file listed in its frontmatter `context:` before you start.
 >
 > When done, report what you changed, how you verified it, and anything left incomplete or risky.
 """
 ```
+
+模型名是用户指定的（Claude Code 的 `sonnet`、Codex 的 `terra`、Antigravity 的 `hydrogen`），不要改成别的；某个客户端里这个模型不可用时，子代理按 HANDOFF 里的回退规则沿用当前会话的模型，并在汇报里说明。
 
 HANDOFF 的引用段照抄自 BMad 6.13 `bmad-build/customize.toml` 里 `implementation_handoff` 的默认值。写入前分别对照项目里装好的 `bmad-build/customize.toml` 和 `bmad-build-auto/customize.toml`：哪个的默认值引用段已经变了，就按它的新版引用段生成写给它的 HANDOFF，只保留关于模型和思考程度的那几句，并在汇报里说明。
 
