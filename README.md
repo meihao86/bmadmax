@@ -5,20 +5,21 @@
 | 技能 | 作用 |
 |---|---|
 | `bmad-max-install` | 装在全局。在项目里运行 `/bmad-max-install`，一键装好 BMad 和下面的增强配置 |
-| `bmad-max-kanban` | 由 `bmad-max-install` 装进项目。运行 `/bmad-max-kanban`，把进度、待澄清、暂缓事项和复盘遗留汇总到项目根目录的 `kanban.md` |
+| `bmad-max-kanban` | 由 `bmad-max-install` 装进项目。运行 `/bmad-max-kanban`，把进度、待澄清、暂缓事项、复盘遗留和待发布改动汇总到项目根目录的 `kanban.md` |
+| `bmad-max-release` | 由 `bmad-max-install` 装进项目。运行 `/bmad-max-release` 手动发版：建议版本号，经你确认后写入 `CHANGELOG.md`、更新版本号、本地提交并打 tag，不 push |
 
 `/bmad-max-install` 会依次：
 
 - 初始化 git（已是仓库就跳过）
 - 安装 BMad 的 core-tools 与 method
-- 把 `bmad-max-kanban` 装进项目
+- 把 `bmad-max-kanban` 和 `bmad-max-release` 装进项目
 - 把实现子代理固定为 sonnet 模型、medium 思考程度
 - 让 `bmad-build` 与 `bmad-retrospective` 完成后自动刷新看板
 - 在 `AGENTS.md` 写入中文术语与记录约定（`CLAUDE.md` 通过 `@AGENTS.md` 引用）
 - 执行 `bmad setup`
 - 已有代码的项目，问你要不要运行 `bmad-project-context` 建立项目规则（空项目跳过）
 
-`bmad-max-kanban` 只读，不改任何工单。`kanban.md` 里「我的备注」下面是你的手写区，每次刷新都原样保留。`kanban.md` 会被加进 `.gitignore`，所以手写内容不受 git 版本管理，重要的内容请另外保存。
+`bmad-max-kanban` 只读，不改任何工单。看板「六、待发布」列出上次发版（上一个版本 tag）以来已验收的改动，就是下个版本 changelog 的草稿；平时不改 `CHANGELOG.md`，发版时才由 `bmad-max-release` 定稿写入，这样工作区保持干净，不会挡住下一次 `bmad-build`。`kanban.md` 里「我的备注」下面是你的手写区，每次刷新都原样保留。`kanban.md` 会被加进 `.gitignore`，所以手写内容不受 git 版本管理，重要的内容请另外保存。
 
 ## 安装
 

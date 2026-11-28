@@ -1,6 +1,6 @@
 ---
 name: bmad-max-install
-description: 一键为当前项目装好 BMad：初始化 git、安装 core-tools 与 method 两组 skills 和 bmad-max-kanban 看板技能，把实现子代理固定为 sonnet 模型、medium 思考程度，写入中文术语与记录约定，最后执行 bmad setup。用户输入 /bmad-max-install 或说「bmad-max-install」「一键装 bmad」时使用。
+description: 一键为当前项目装好 BMad：初始化 git、安装 core-tools 与 method 两组 skills，以及 bmad-max-kanban 看板和 bmad-max-release 发版两个技能，把实现子代理固定为 sonnet 模型、medium 思考程度，写入中文术语与记录约定，最后执行 bmad setup。用户输入 /bmad-max-install 或说「bmad-max-install」「一键装 bmad」时使用。
 disable-model-invocation: true
 ---
 
@@ -35,13 +35,19 @@ npx skills add bmad-code-org/BMAD-METHOD/skills/method --skill '*' --agent claud
 
 成功的判断：输出含 `Installed N skills`，或输出表明这些 skills 已安装、已是最新（重装时常见）。拿不准时，看 `.claude/skills/` 下是否已有对应技能（core-tools 有 `bmad`，method 有 `bmad-agent-po`）。
 
-## 3. 安装 bmad-max-kanban
+## 3. 安装 bmad-max-kanban 与 bmad-max-release
+
+下面两条命令分别执行：
 
 ```bash
 npx skills add meihao86/bmadmax/skills/bmad-max/bmad-max-kanban --agent claude-code codex antigravity opencode --copy -y
 ```
 
-成功的判断同第 2 步（`Installed 1 skill`，或已安装）。路径必须指到 `bmad-max-kanban` 这一层：指到 `skills/bmad-max` 会把 bmad-max-install 也装进项目。
+```bash
+npx skills add meihao86/bmadmax/skills/bmad-max/bmad-max-release --agent claude-code codex antigravity opencode --copy -y
+```
+
+成功的判断同第 2 步（每条 `Installed 1 skill`，或已安装）。路径必须指到技能这一层：指到 `skills/bmad-max` 会把 bmad-max-install 也装进项目。两个技能要装进同一个目录：bmad-max-release 会调用旁边 bmad-max-kanban 的脚本。
 
 ## 4. 写入项目级自定义
 
@@ -137,7 +143,7 @@ bmad setup 完成后，按项目情况决定是否运行 `bmad-project-context`�
 汇报字段：
 - git：新建还是已存在
 - 两组 BMad skills 各装了几个（或已是最新）
-- bmad-max-kanban 是否装上
+- bmad-max-kanban、bmad-max-release 是否装上
 - 三个覆盖文件：各自新建、更新还是因冲突未改
 - `AGENTS.md` 术语区块：新建、追加、替换，还是因标记不成对未改
 - `CLAUDE.md`：是否新增了 `@AGENTS.md` 引用、是否删除了旧区块
@@ -147,4 +153,5 @@ bmad setup 完成后，按项目情况决定是否运行 `bmad-project-context`�
 提醒用户：
 - `bmad-build` 的 oneshot 路线（小改动）不派实现子代理，不受 4.1 的模型设置影响。
 - `bmad-build` 和 `bmad-retrospective` 跑完会自动刷新看板；Sofia 把工单标为 done 后，或跑完 code review、批量跑完 `bmad-build-auto` 后，如需更新看板，手动运行 `/bmad-max-kanban`。
+- 看板「六、待发布」是下个版本 changelog 的草稿；要发版时运行 `/bmad-max-release`。
 - 没有做 `git commit`。

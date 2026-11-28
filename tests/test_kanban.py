@@ -181,3 +181,74 @@ def test_gitignore_skipped_outside_git(tmp_path, monkeypatch):
     env_dir.mkdir()
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
     assert kanban.ensure_gitignored(env_dir) == "skipped"
+
+
+# ---------- 待发布：提交解析、版本建议、按 tag 收集 ----------
+
+@pytest.mark.parametrize("subject,body,expect", [
+    ("feat(api): 新增导出", "", ("feat", "added", False)),
+    ("fix: 修复空指针", "", ("fix", "fixed", False)),
+    ("feat!: 改接口", "", ("feat", "added", True)),
+    ("refactor: x", "BREAKING CHANGE: 去掉旧参数", ("refactor", "changed", True)),
+    ("docs: 改文档", "", ("docs", "other", False)),
+    ("随手改了点东西", "", ("", "other", False)),
+])
+def test_parse_commit(subject, body, expect):
+    c = kanban.parse_commit(subject, body)
+    assert (c["type"], c["category"], c["breaking"]) == expect
+
+
+def entries(**kw):
+    e = {c: [] for c in kanban.CATEGORIES}
+    for k, v in kw.items():
+        e[k] = [{}] * v
+    return e
+
+
+@pytest.mark.parametrize("tag,ents,breaking,expect", [
+    ("v1.2.3", entries(fixed=1), [], ("patch", "v1.2.4")),
+    ("v1.2.3", entries(added=1, fixed=2), [], ("minor", "v1.3.0")),
+    ("v1.2.3", entries(changed=1), [{}], ("major", "v2.0.0")),
+    ("0.4.1", entries(changed=1), [{}], ("minor", "0.5.0")),
+    ("", entries(added=1), [], ("minor", "v0.1.0")),
+    ("v1.0.0", entries(other=3), [], ("", "")),
+])
+def test_suggest_bump(tag, ents, breaking, expect):
+    assert kanban.suggest_bump(tag, ents, breaking) == expect
+
+
+def commit_all(root: Path, msg: str):
+    subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+    subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", msg],
+                   check=True)
+
+
+def test_unreleased_since_last_tag(tmp_path):
+    root = git_repo(tmp_path)
+    out = root / "_bmad-output"
+    old = write(root, "_bmad-output/i/epic-a/tickets/story-old-plan.md", "---\ntitle: 旧功能\ntype: feature\nticket: '1'\nstatus: done\n---\n")
+    commit_all(root, "feat: 旧功能")
+    subprocess.run(["git", "-C", str(root), "tag", "v1.0.0"], check=True)
+    old.write_text(old.read_text(encoding="utf-8") + "\n## Code Review\n- note\n", encoding="utf-8")  # 发版后又改了旧 plan
+    write(root, "_bmad-output/i/epic-a/tickets/story-new-plan.md", "---\ntitle: 新功能\ntype: feature\nticket: '2'\nstatus: done\n---\n")
+    write(root, "_bmad-output/i/plan-fix-login.md", "---\ntitle: 修登录\ntype: bugfix\nstatus: done\n---\n")
+    write(root, "_bmad-output/i/epic-a/tickets/story-wip-plan.md", "---\ntitle: 没验收\ntype: feature\nticket: '3'\nstatus: built\n---\n")
+    commit_all(root, "feat: 新功能和修复")
+    write(root, "src/a.py", "x = 1\n")
+    commit_all(root, "fix(core): 修复计算")
+    write(root, "docs.md", "x\n")
+    commit_all(root, "docs: 文档")
+    u = kanban.unreleased(root, out)
+    assert u["last_tag"] == "v1.0.0"
+    titles = {c: [e["title"] for e in u["entries"][c]] for c in kanban.CATEGORIES}
+    assert titles["added"] == ["新功能"]
+    assert sorted(titles["fixed"]) == sorted(["修登录", "修复计算"])
+    assert titles["other"] == ["文档"]
+    assert u["suggested_bump"] == "minor" and u["suggested_version"] == "v1.1.0"
+
+
+def test_unreleased_outside_git(tmp_path, monkeypatch):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+    d = tmp_path / "plain"
+    d.mkdir()
+    assert "error" in kanban.unreleased(d, d / "_bmad-output")

@@ -11,6 +11,7 @@
 | `unassigned` | 不属于任何 initiative 的内容：`backlog/` 工单，以及 `output_folder` 根目录的文件（没设 initiative 时写进去的） |
 | `pitfalls` | 项目根目录 `AGENTS.md`（或 `CLAUDE.md`）里标题含 pitfall 的段落，`bmad-project-context` 维护。放进第二部分「注意事项」，只给条数和链接，不展开 |
 | `index` | 第五部分资料索引里全项目范围的条目，见下文 |
+| `unreleased` | 第六部分待发布，见下文 |
 | `warnings` | 产出目录不存在、active initiative 文件夹不存在、产出目录就是项目根目录等 |
 
 ## 一、进度（`board`）
@@ -76,3 +77,18 @@
 | `items.research` | `bmad-deep-recon` 的研究文档 `research-*`，带 `title`、`updated` |
 | `items.plan_notes` | 每份 plan 的 `## Implementation Notes`：实现时做的决定、改过的文件、遇到的意外。带 `ticket`、`status`、条目数 `entries`、段落起始 `line`、`updated` |
 | `items.decision_records` | 见第二部分的说明 |
+
+## 六、待发布（`unreleased`）
+
+上一个版本 tag 以来、还没发布的改动，是下个版本 changelog 的草稿。`bmad-max-release` 发版时读的是同一份数据。
+
+| 字段 | 含义 |
+|---|---|
+| `last_tag` | 上一个形如 `v1.2.3` 或 `1.2.3` 的 tag；为空表示还没发过版，从第一个提交算起 |
+| `entries.<类别>` | 类别为 `added`（新增）、`changed`（变更）、`fixed`（修复）、`removed`（移除）、`security`（安全）、`other`（其他，默认不列） |
+| `entries` 里 `source: plan` 的条目 | 上次 tag 之后变成 done 的 plan，按 plan 的 `type` 分类：feature → 新增，bugfix → 修复，refactor → 变更，chore → 其他。只算 done，built 还没验收的不算 |
+| `entries` 里 `source: commit` 的条目 | 不含 plan 文件的提交，按 Conventional Commits 前缀分类：feat → 新增，fix → 修复，perf / refactor → 变更，revert → 移除，其余 → 其他；`chore(release)` 不算 |
+| `breaking` | 标了 `!` 或正文有 `BREAKING CHANGE` 的提交 |
+| `suggested_bump` / `suggested_version` | 建议的升级级别和版本号：有破坏性改动升大版本（0.x 阶段升中版本），有新增升中版本，否则升小版本；没有可发布的改动时为空 |
+| `count` | 除「其他」外的条目数 |
+| `error` | 不是 git 仓库等，写进扫描提示 |
