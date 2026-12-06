@@ -12,6 +12,7 @@ from kb_common import (
     COMMENT_RE,
     HEADING_RE,
     _public,
+    bmad_dir,
     doc_title,
     fenced_lines,
     headings,
@@ -30,31 +31,58 @@ NOTE_KINDS = ("Assumption", "Open question", "Unknown", "Parked", "Decision", "S
 NOTE_RE = re.compile(r"^\s*[-*]\s+(" + "|".join(re.escape(k) for k in NOTE_KINDS) + r")\b[^:]*:\s*(.*)$")
 MEMLOG_RE = re.compile(r"^-\s+\((question|assumption|decision)[^)]*\)\s*(.*)$")
 REVIEW_OPEN_RE = re.compile(r"^\s*-\s+\[ \]\s+\[Review\]\[(\w+)\]\s*(.*)$")
-TICKET_TYPES = {"initiative", "epic", "story", "bug", "spike"}
+# program 是 BMad 7 新增的顶层容器
+TICKET_TYPES = {"program", "initiative", "epic", "story", "bug", "spike"}
 ADR_RE = re.compile(r"^adr-.+\.md$")
-# 由文档 frontmatter 的 template 字段决定摘哪几段（bmad-ingest 会议笔记与方法模块文档模板）
+# 由文档 frontmatter 的 template 字段决定摘哪几段（bmad-ingest 会议笔记与方法模块文档模板）。
+# 标题按前缀匹配；6.13 的旧模板和旧标题保留，7.x 的新标题一并列出。
 TEMPLATE_SECTIONS = {
     # bmad-ingest 的会议与导入笔记（method 和 core-tools 的模板）
     "standup": ("meeting", ["Blockers", "After the standup"]),
     "retrospective": ("meeting", ["Actions agreed", "Discussed, not agreed", "Last retro's actions"]),
     "sprint-review": ("meeting", ["New requests", "Outcome"]),
-    "discovery-workshop": ("meeting", ["Open questions", "Risks and concerns"]),
+    "discovery-workshop": ("meeting", ["Open questions", "Risks and concerns", "Decisions", "Out of scope"]),
     "meeting": ("meeting", ["Decisions", "Action items", "Open questions"]),
-    "thread": ("meeting", ["Decisions", "Commitments"]),
+    "thread": ("meeting", ["Decisions", "Commitments", "Waiting on an answer"]),
     "one-on-one": ("meeting", ["Commitments", "Follow-ups from last time"]),
     "document": ("meeting", ["Asks and obligations"]),
     "voice-memo": ("meeting", ["To-dos", "Questions"]),
     # bmad-facilitate 的文档模板
     "postmortem": ("postmortem", ["Action items"]),
     "security-review": ("security", ["Risk decisions", "Remediation plan", "Open questions"]),
-    # bmad-agent-pm 的规划文档
-    "prd": ("prd", ["Non-goals", "MVP scope", "Decisions", "Open questions"]),
+    # bmad-agent-pm 的规划文档（7.x 的 prd 改成 Scope and non-goals、Deferred decisions and risks）
+    "prd": ("prd", ["Non-goals", "MVP scope", "Decisions", "Open questions", "Scope and non-goals",
+                    "Deferred decisions and risks"]),
+    "prd-program": ("prd", ["Scope and non-goals", "Deferred decisions and risks"]),
+    "prd-epic": ("prd", ["Changes to the parent", "Open questions"]),
     "prd-light": ("prd", ["Non-goals", "Open questions"]),
+    "brd": ("prd", ["Constraints and assumptions", "Open questions"]),
     "srs": ("prd", ["Open questions"]),
     "agent-spec": ("prd", ["Open questions"]),
     "charter": ("prd", ["Risks and issues"]),
 }
 BUCKETS = {"meeting": "meetings", "postmortem": "postmortems", "prd": "prd", "security": "security_reviews"}
+# BMad 7 起架构和 UX 文档由 bmad-facilitate 按模板写，路径可以任意指定，只能靠 template 认：模板 -> 摘哪几段
+ARCH_TEMPLATES = {
+    "arch-spine": ["Explicitly deferred decisions", "Open questions"],
+    "arch-epic": ["Spine impact and deferred", "Open questions"],
+    "arch-enterprise": ["Explicitly deferred decisions", "Open questions"],
+    "solution-design": ["Rollout and risks", "Open questions"],
+    "migration-plan": ["Rollback and point of no return", "Open questions"],
+    "api-design": ["Open questions"],
+    "production-readiness": ["Launch blockers and verdict"],
+    "agent-readiness": ["Remediation backlog"],
+}
+UX_TEMPLATES = {
+    "ux-system": ["Open questions"],
+    "ux-epic": ["System impact and deferred", "Open questions"],
+    "ux-quick": ["Open questions"],
+    "ux-audit": ["Remediation backlog"],
+    "design-direction": ["Open questions"],
+    "brand-identity": ["Open questions"],
+    "website-design": ["Open questions"],
+    "trigger-map": ["Open questions"],
+}
 
 
 def collect(root: Path, files: list[Path]) -> dict:
@@ -193,22 +221,28 @@ def collect(root: Path, files: list[Path]) -> dict:
             out["research"].append({"title": doc_title(fm, lines, p.stem), "updated": mtime_date(p), "file": f,
                                     "open_questions": [_public(x) for x in sections(lines, ["Open questions"], body)]})
             continue
-        if (folder.startswith("architecture-") and main) or str(fm.get("type", "")) == "architecture-spine":
+        template = str(fm.get("template", "")).lower()
+        # 6.13：architecture-<slug>/ 运行文件夹或 type: architecture-spine；7.x：按 template 认（arch-spine 等）
+        if (folder.startswith("architecture-") and main) or str(fm.get("type", "")) == "architecture-spine" \
+                or template in ARCH_TEMPLATES:
             out["architecture"].append({"title": str(fm.get("name") or "") or doc_title(fm, lines, p.stem),
-                                        "status": fm.get("status", ""), "updated": mtime_date(p), "file": f})
-            for sec in sections(lines, ["Deferred"], body):
-                out["architecture_deferred"].append({**_public(sec), "file": f})
+                                        "template": template, "status": fm.get("status", ""),
+                                        "updated": mtime_date(p), "file": f})
+            for sec in sections(lines, ARCH_TEMPLATES.get(template, ["Deferred"]), body):
+                out["architecture_deferred"].append({**_public(sec), "template": template, "file": f})
             continue
-        if (folder.startswith("ux-") and main) or (name in ("DESIGN.md", "EXPERIENCE.md")
-                                                   and not (p.parent / f"{folder}.md").is_file()):
-            item = {"title": doc_title(fm, lines, p.stem), "updated": mtime_date(p), "file": f, "open_questions": []}
+        if (folder.startswith("ux-") and main) or template in UX_TEMPLATES or (
+                name in ("DESIGN.md", "EXPERIENCE.md") and not (p.parent / f"{folder}.md").is_file()):
+            item = {"title": doc_title(fm, lines, p.stem), "template": template, "updated": mtime_date(p), "file": f,
+                    "open_questions": []}
             for extra in [p] + ([p.parent / "DESIGN.md", p.parent / "EXPERIENCE.md"] if main else []):
                 if extra.is_file():
                     if extra != p:
                         item[extra.stem.lower()] = rel(root, extra)
                     xl = read(extra).splitlines()
+                    names = UX_TEMPLATES.get(template, ["Open questions"]) if extra == p else ["Open questions"]
                     item["open_questions"] += [{**_public(x), "file": rel(root, extra)}
-                                               for x in sections(xl, ["Open questions"], split_frontmatter("\n".join(xl))[1])]
+                                               for x in sections(xl, names, split_frontmatter("\n".join(xl))[1])]
             out["ux"].append(item)
             continue
         if name in ("DESIGN.md", "EXPERIENCE.md"):
@@ -216,7 +250,6 @@ def collect(root: Path, files: list[Path]) -> dict:
         if "template" in name.lower():
             continue  # 模板文件（adr-template.md、x.template.md）不是真的文档
 
-        template = str(fm.get("template", "")).lower()
         if template == "decision-record":
             out["decision_records"].append({"title": fm.get("title", ""), "status": fm.get("status", ""),
                                             "updated": str(fm.get("updated") or fm.get("created") or ""), "file": f})
@@ -272,11 +305,14 @@ def find_adrs(root: Path) -> list[dict]:
 
 
 def party_memories(root: Path, out_dir: Path) -> list[dict]:
-    """bmad-party-mode 的讨论组记忆：默认在 {output_folder}/party-mode/memories/<讨论组>/.memlog.md。"""
+    """bmad-party-mode 的讨论组记忆：默认在 {output_folder}/party-mode/memories/<讨论组>/memory.md（6.13 是 .memlog.md）。"""
     base = out_dir / "party-mode" / "memories"
-    skill = next((d for d in sorted(root.glob(".*/skills/bmad-party-mode")) if d.is_dir()), None)
+    # 技能装在项目里（.claude/skills、.agents/skills）或用 -g 装在用户目录
+    cands = sorted(root.glob(".*/skills/bmad-party-mode")) + [Path.home() / d / "skills/bmad-party-mode"
+                                                              for d in (".claude", ".agents")]
+    skill = next((d for d in cands if d.is_dir()), None)
     if skill:
-        r = run(["uv", "run", "-q", str(root / "_bmad/scripts/resolve_customization.py"),
+        r = run(["uv", "run", "-q", str(bmad_dir(root) / "scripts/resolve_customization.py"),
                  "--skill", str(skill), "--project-root", str(root), "--key", "workflow.memory_dir"])
         val = ""
         if r is not None and r.returncode == 0:
@@ -287,9 +323,13 @@ def party_memories(root: Path, out_dir: Path) -> list[dict]:
             base = Path(val) if Path(val).is_absolute() else root / val
     out = []
     if base.is_dir():
-        for m in sorted(base.glob("*/.memlog.md")):
+        # BMad 7 改名为 memory.md（首次读写时把 .memlog.md 改名过去）；两个都在时以新文件为准
+        for party in sorted(d for d in base.iterdir() if d.is_dir()):
+            m = next((party / n for n in ("memory.md", ".memlog.md") if (party / n).is_file()), None)
+            if m is None:
+                continue
             n = sum(1 for ln in read(m).splitlines() if ln.startswith("- "))
-            out.append({"party": m.parent.name, "entries": n, "updated": mtime_date(m), "file": rel(root, m)})
+            out.append({"party": party.name, "entries": n, "updated": mtime_date(m), "file": rel(root, m)})
     return out
 
 

@@ -3,19 +3,22 @@
 from __future__ import annotations
 
 import contextlib
+import datetime as dt
 import json
 import re
 from pathlib import Path
 
 from kb_common import read, rel, skipped
 
-# 版本 tag：v 前缀可有可无，可带预发布后缀（如 v1.1.0-rc.1），不认构建元数据（+...）
-SEMVER_TAG_RE = re.compile(r"^(v?)(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$")
-# 产出目录就是项目根目录时，按这些名字认出 BMad 产出
+# 语义化版本 tag：v 前缀可有可无，各段不带前导零（SemVer 2.0），可带预发布后缀（如 v1.1.0-rc.1），不认构建元数据（+...）
+SEMVER_TAG_RE = re.compile(r"^(v?)(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$")
+# 日期 tag：v26.12.05 / v26.12.05.1（两位年份，2000–2099 年），旧格式 v2026.12.05 / v2026.12.05.2；
+# 月、日固定两位，序号从 1 起、不带前导零
+DATE_TAG_RE = re.compile(r"^v?(\d{2}|20\d{2})\.(\d{2})\.(\d{2})(?:\.([1-9]\d*))?$")
+SCHEMES = ("date", "semver")
 CC_RE = re.compile(r"^(\w+)(?:\(([^)]*)\))?(!)?[:：]\s*(.+)$")
 BREAKING_RE = re.compile(r"^BREAKING[ -]CHANGE[:：]", re.MULTILINE)
 REVERTS_RE = re.compile(r"This reverts commit ([0-9a-f]{7,40})")
-# 待发布条目分类：plan 的 type 与 Conventional Commits 的前缀
 # 待发布条目分类：plan 的 type 与 Conventional Commits 的前缀
 PLAN_CATEGORY = {"feature": "added", "bugfix": "fixed", "refactor": "changed", "chore": "other"}
 COMMIT_CATEGORY = {"feat": "added", "fix": "fixed", "perf": "changed", "refactor": "changed", "revert": "removed",
@@ -50,6 +53,70 @@ def semver_key(tag: str) -> tuple | None:
     pre = m.group(5)
     ids = tuple((0, int(x), "") if x.isdigit() else (1, 0, x) for x in pre.split(".")) if pre else ()
     return int(m.group(2)), int(m.group(3)), int(m.group(4)), 0 if pre else 1, ids
+
+
+def date_key(tag: str) -> tuple[int, int, int, int] | None | bool:
+    """日期 tag 的排序键 (年, 月, 日, 序号)。新旧两种写法同一天的键相同、共用序号。
+    形似日期但日子不存在（v26.13.01、v24.02.30）时返回 False；不像日期时返回 None。"""
+    m = DATE_TAG_RE.match(tag)
+    if not m:
+        return None
+    year = int(m.group(1)) + (2000 if len(m.group(1)) == 2 else 0)
+    try:
+        dt.date(year, int(m.group(2)), int(m.group(3)))
+    except ValueError:
+        return False
+    return year, int(m.group(2)), int(m.group(3)), int(m.group(4) or 0)
+
+
+def classify_tags(tags: list[str], scheme: str = "") -> dict:
+    """把 tag 分成日期版本和语义化版本，返回 {scheme, date, semver, bad_dates, warnings}。
+
+    两种都说得通的（如 v20.10.12）按项目设置 version_scheme 归类；没有设置时，有日期标签而没有
+    语义化标签就算日期。出现语义化标签后日期定版应停用：生效的方案是 semver，并给出提示。"""
+    date_only, semver_only, both, bad = [], [], [], []
+    for t in tags:
+        dk, sk = date_key(t), semver_key(t)
+        if dk is False and scheme != "semver":
+            bad.append(t)  # 写错的日期：不当成语义化版本，以免误停日期定版
+        elif dk and sk:
+            both.append(t)
+        elif dk:
+            date_only.append(t)
+        elif sk:
+            semver_only.append(t)
+    as_date = scheme == "date" or (not scheme and bool(date_only) and not semver_only)
+    dates = date_only + (both if as_date else [])
+    semvers = semver_only + ([] if as_date else both)
+    effective = "semver" if semvers else ("date" if dates or scheme == "date" else "semver")
+    warnings = []
+    if bad:
+        warnings.append(f"疑似写错的日期标签（日子不存在），已忽略：{', '.join(sorted(bad))}")
+    if scheme == "date" and semvers:
+        warnings.append(f"已有语义化版本标签（{max(semvers, key=semver_key)}），日期定版应停用："
+                        "把 _bmad/config.toml 里 modules.bmadx.version_scheme 改成 semver")
+    if scheme and scheme not in SCHEMES:
+        warnings.append(f"modules.bmadx.version_scheme = {scheme!r} 不认识，只能是 date 或 semver；已按标签推断")
+    if dates and semvers and scheme != "date":
+        warnings.append("日期标签和语义化标签混用：待发布从最新的语义化标签算起")
+    return {"scheme": effective, "date": dates, "semver": semvers, "bad_dates": bad, "warnings": warnings}
+
+
+def last_version_tag(cls: dict) -> str:
+    """生效方案下最新的版本 tag；没有时返回空串。"""
+    if cls["scheme"] == "date":
+        return max(cls["date"], key=date_key, default="")
+    return max(cls["semver"], key=semver_key, default="")
+
+
+def next_date_version(last_tag: str, today: dt.date | None = None) -> str:
+    """日期方案的下一个版本号：今天还没定过版用 vYY.MM.DD，定过就加序号 .N（新旧写法共用序号）。"""
+    today = today or dt.date.today()
+    base = f"v{today:%y.%m.%d}"
+    dk = date_key(last_tag) if last_tag else None
+    if dk and dk[:3] == (today.year, today.month, today.day):
+        return f"{base}.{dk[3] + 1}"
+    return base
 
 
 def suggest_bump(last_tag: str, entries: dict, breaking: list, base: str = "") -> tuple[str, str]:

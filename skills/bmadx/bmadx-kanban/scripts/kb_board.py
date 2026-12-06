@@ -5,13 +5,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from kb_common import TIMEOUT, is_plan, read, rel, run, split_frontmatter
+from kb_common import TIMEOUT, bmad_dir, is_plan, read, rel, run, split_frontmatter
 
 RECENT = 5
 
 
 def run_tickets(root: Path, cmd: str, folder: Path, synced: bool = False) -> dict:
-    args = ["uv", "run", "-q", str(root / "_bmad/method/scripts/tickets.py"), "--project-root", str(root), cmd]
+    args = ["uv", "run", "-q", str(bmad_dir(root) / "method/scripts/tickets.py"), "--project-root", str(root), cmd]
     if synced:
         args.append("--synced")
     r = run([*args, str(folder)])
@@ -140,3 +140,32 @@ def scan_board(root: Path, folder: Path) -> dict:
     if isinstance(out, dict) and "error" not in out:
         out["mirror"] = f"工单存在外部看板（{store}），按本地镜像计算；要准确结果先让 Sofia 同步"
     return out
+
+
+# 顶层容器：program（BMad 7 新增）、initiative、独立的 epic（BMad 7 起可以不挂在 initiative 下）
+CONTAINER_PREFIXES = ("program-", "initiative-", "epic-")
+CHILD_DEPTH = 3  # program 或父 initiative 下的子 initiative 最多往下找几层
+
+
+def containers(out_dir: Path) -> list[tuple[Path, Path | None]]:
+    """产出目录里的容器，按 (文件夹, 上级容器文件夹) 列出，上级在前。
+
+    program 和父 initiative 把子 initiative 放在自己的 tickets/initiative-*；早期布局里放在产出目录顶层，
+    那时它们本身就是顶层容器，靠 frontmatter 的 parent 关联。"""
+    found: list[tuple[Path, Path | None]] = []
+
+    def walk(d: Path, parent: Path | None, depth: int) -> None:
+        found.append((d, parent))
+        if depth < CHILD_DEPTH:
+            for k in sorted((d / "tickets").glob("initiative-*")):
+                if k.is_dir():
+                    walk(k, d, depth + 1)
+
+    if out_dir.is_dir():
+        for d in sorted(x for x in out_dir.iterdir() if x.is_dir() and x.name.startswith(CONTAINER_PREFIXES)):
+            walk(d, None, 0)
+    return found
+
+
+def container_kind(d: Path) -> str:
+    return next(p[:-1] for p in CONTAINER_PREFIXES if d.name.startswith(p))

@@ -39,21 +39,61 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess | None:
         return None
 
 
+def main_checkout(p: Path) -> Path | None:
+    """p 是 git 链接工作树（`.git` 是文件、gitdir 下有 commondir）时返回主检出目录，否则 None。
+
+    子模块的 `.git` 也是文件，但它的 gitdir 下没有 commondir，所以不算。"""
+    g = p / ".git"
+    if not g.is_file():
+        return None
+    try:
+        line = g.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    if not line.startswith("gitdir:"):
+        return None
+    gitdir = Path(line[len("gitdir:"):].strip())
+    gitdir = gitdir if gitdir.is_absolute() else (p / gitdir)
+    cd = gitdir / "commondir"
+    if not cd.is_file():
+        return None
+    common = Path(cd.read_text(encoding="utf-8", errors="replace").strip())
+    common = (common if common.is_absolute() else gitdir / common).resolve()
+    return common.parent
+
+
+def bmad_dir(root: Path) -> Path:
+    """项目用的 _bmad/：工作树自己有就用自己的，没有时用主检出目录的（BMad 7.1 起支持这样共用）。"""
+    own = root / "_bmad"
+    if own.is_dir():
+        return own
+    main = main_checkout(root)
+    return main / "_bmad" if main and (main / "_bmad").is_dir() else own
+
+
 def find_root(given: str | None) -> Path:
+    """项目根目录（产出、git、kanban.md 都以它为准）。在没有 _bmad/ 的 git 链接工作树里，
+    根目录是工作树自己，_bmad/ 由 bmad_dir 到主检出目录去找；不会越过工作树边界跑到主检出目录。"""
     if given:
         root = Path(given).resolve()
-        if not (root / "_bmad").is_dir():
+        if not bmad_dir(root).is_dir():
             fail(f"{root} 下没有 _bmad/，先运行 bmad setup")
         return root
     for p in [Path.cwd(), *Path.cwd().parents]:
         if (p / "_bmad").is_dir():
             return p
+        if main_checkout(p) is not None:  # 到了工作树边界：它自己没有 _bmad/ 时用主检出目录的
+            if bmad_dir(p).is_dir():
+                return p
+            fail(f"git 工作树 {p} 和它的主检出目录都没有 _bmad/，先运行 bmad setup")
     fail("当前目录及其上级都没有 _bmad/，先运行 bmad setup")
 
 
 def load_config(root: Path) -> dict:
-    keys = ["core.project_name", "core.output_folder", "core.active_initiative"]
-    cmd = ["uv", "run", "-q", str(root / "_bmad/scripts/resolve_config.py"), "--project-root", str(root)]
+    keys = ["core.project_name", "core.output_folder", "core.active_initiative", "modules.bmadx.version_scheme"]
+    # 配置在 _bmad/ 所在的目录；{project-root} 按当前工作树展开
+    bmad = bmad_dir(root)
+    cmd = ["uv", "run", "-q", str(bmad / "scripts/resolve_config.py"), "--project-root", str(bmad.parent)]
     for k in keys:
         cmd += ["--key", k]
     r = run(cmd)
@@ -73,6 +113,8 @@ def load_config(root: Path) -> dict:
         "project_name": raw.get("core.project_name") or root.name,
         "output_folder": out.resolve(),
         "active_initiative": raw.get("core.active_initiative") or "",
+        "version_scheme": str(raw.get("modules.bmadx.version_scheme") or "").strip().lower(),
+        "bmad_dir": bmad,
     }
 
 

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 
+from kb_board import CONTAINER_PREFIXES
 from kb_common import (
     TIMEOUT,
     GitTimeout,
@@ -18,9 +20,11 @@ from kb_common import (
 from kb_versions import (
     CATEGORIES,
     PLAN_CATEGORY,
+    classify_tags,
+    last_version_tag,
+    next_date_version,
     parse_commit,
     project_version,
-    semver_key,
     suggest_bump,
 )
 
@@ -63,9 +67,74 @@ def read_log(root: Path, rng: str) -> list[dict]:
     return commits
 
 
-def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: dict | None = None) -> dict:
-    """上一个版本 tag（当前分支上可达的）以来的待发布改动，按类别分好，并建议下一个版本号。
+def output_matcher(root: Path, out_dir: Path) -> Callable[[str], bool]:
+    """返回判断「相对项目根目录的路径是不是 BMad 产出」的函数。"""
+    if out_dir == root:  # 产出目录就是项目根目录：按名字认出 BMad 产出
+        def in_out(x: str) -> bool:
+            parts = Path(x).parts
+            return is_plan(Path(x)) or Path(x).name in OUTPUT_FILES or bool(parts) and (
+                parts[0].startswith(CONTAINER_PREFIXES) or parts[0] in OUTPUT_DIRS)
+        return in_out
+    out_rel = rel(root, out_dir).rstrip("/") + "/"
+    return lambda x: (x + "/").startswith(out_rel)
 
+
+def release_branch(root: Path) -> tuple[str, str] | None:
+    """发布分支（main，没有时 master，再没有时远端默认分支）：返回 (分支名, 提交号)；都没有时返回 None。"""
+    for ref in ("refs/heads/main", "refs/heads/master"):
+        sha = git(root, "rev-parse", "-q", "--verify", f"{ref}^{{commit}}")
+        if sha:
+            return ref.rsplit("/", 1)[1], sha.strip()
+    head = (git(root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD") or "").strip()
+    if head:
+        sha = git(root, "rev-parse", "-q", "--verify", f"{head}^{{commit}}")
+        if sha:
+            return head.removeprefix("refs/remotes/"), sha.strip()
+    return None
+
+
+def accept_state(root: Path, ref: str, last_tag: str, plan: str, in_out: Callable[[str], bool]) -> str:
+    """待验收工单的代码定版了没有：plan 的最新实现提交（和产出目录外的文件一起提交）在上一个版本 tag 里
+    返回 released，不在返回 unreleased；找不到实现提交（plan 没进版本管理、squash、cherry-pick 等）返回 unknown。"""
+    try:
+        out = git(root, "log", ref, "--full-diff", "--relative", "--name-only", "--format=%x1e%H", "--", plan) or ""
+        for chunk in out.split("\x1e"):
+            lines = [ln for ln in chunk.splitlines() if ln.strip()]
+            if len(lines) > 1 and any(not in_out(ln) for ln in lines[1:]):
+                if not last_tag:
+                    return "unreleased"
+                ok = run_ok(root, "merge-base", "--is-ancestor", lines[0], last_tag)
+                return "released" if ok else "unreleased"
+    except GitTimeout:
+        pass
+    return "unknown"
+
+
+def run_ok(root: Path, *args: str) -> bool:
+    return git(root, *args) is not None
+
+
+def plan_sources(root: Path, out_dir: Path, ref: str, from_disk: bool, tracked: set,
+                 in_out: Callable[[str], bool]) -> list[tuple[str, Path, str]]:
+    """待发布要看的 plan：(相对路径, 路径, 内容)。在发布分支上读工作区；不在时按发布分支上的版本读。"""
+    if from_disk:
+        return [(rel(root, p), p, read(p)) for p in sorted(out_dir.rglob("*.md")) if out_dir.is_dir()
+                and is_plan(p) and not skipped(root, p)]
+    out = []
+    for f in sorted(tracked):
+        if is_plan(Path(f)) and in_out(f):
+            text = git(root, "show", f"{ref}:./{f}")
+            if text is not None:
+                out.append((f, root / f, text))
+    return out
+
+
+def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: dict | None = None,
+               scheme: str = "") -> dict:
+    """发布分支上上一个版本 tag 以来的待发布改动，按类别分好，并建议下一个版本号。
+
+    发布分支是 main（没有时 master）：停在别的分支时也按它算，不跟着当前分支走。
+    版本 tag 认语义化版本和日期版本（vYY.MM.DD(.N) 与旧的 vYYYY.MM.DD(.N)），按 scheme 和已有标签决定用哪种。
     plan 归属：在范围内有「实现提交」（同一提交里还改了产出目录外的文件）的可发布 plan 算本版；
     范围内没有实现提交时，上一个 tag 之前找得到它的实现提交才标 shipped_earlier，找不到标 no_impl。
     不受版本管理的 plan 无法和提交对应，单独列在 untracked_plans，条目按提交列出。"""
@@ -75,27 +144,33 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: d
     try:
         if git(root, "rev-parse", "--show-toplevel") is None:
             return {"error": "不是 git 仓库，无法确定上次发版"}
-        has_head = git(root, "rev-parse", "--verify", "HEAD") is not None
-        tags = (git(root, "tag", "--merged", "HEAD", "-l") or "") if has_head else ""
-        versions = [t.strip() for t in tags.splitlines() if semver_key(t.strip())]
-        last_tag = max(versions, key=semver_key, default="")
-        rng = f"{last_tag}..HEAD" if last_tag else "HEAD"
+        head = (git(root, "rev-parse", "-q", "--verify", "HEAD^{commit}") or "").strip()
+        has_head = bool(head)
+        branch = (git(root, "symbolic-ref", "-q", "--short", "HEAD") or "").strip()
+        rb = release_branch(root) if has_head else None
+        if has_head and rb is None:
+            return {"error": "找不到发布分支（main、master 或远端默认分支），无法确定待发布；"
+                             "请先建 main 分支（git branch -m main），或告诉 bmadx 发布分支叫什么",
+                    "current_branch": branch}
+        ref_name, ref = rb if rb else ("", "")
+        on_release = has_head and head == ref
+        if has_head and not on_release:
+            warnings.append(f"当前在 {branch or '游离 HEAD'}，不是发布分支 {ref_name}：待发布按 {ref_name} 计算，"
+                            "当前分支上还没合并的改动不算")
+        tags = (git(root, "tag", "--merged", ref, "-l") or "") if has_head else ""
+        cls = classify_tags([t.strip() for t in tags.splitlines() if t.strip()], scheme)
+        warnings += cls["warnings"]
+        last_tag = last_version_tag(cls)
+        rng = f"{last_tag}..{ref}" if last_tag else ref
         commits = read_log(root, rng) if has_head else []
         tracked = set((git(root, "ls-files", "-z", "--", ".") or "").split("\0")) - {""}
+        if has_head and not on_release:  # 不在发布分支上：plan 按发布分支上的版本读
+            tracked = set((git(root, "ls-tree", "-r", "-z", "--name-only", ref, "--", ".") or "").split("\0")) - {""}
         merges = (git(root, "log", rng, "--merges", "--format=%H%x1f%h%x1f%s") or "") if has_head else ""
     except GitTimeout as e:
         return {"error": f"git 超时（{TIMEOUT} 秒）：{e}"}
 
-    if out_dir == root:  # 产出目录就是项目根目录：按名字认出 BMad 产出
-        def in_out(x: str) -> bool:
-            parts = Path(x).parts
-            return is_plan(Path(x)) or Path(x).name in OUTPUT_FILES or bool(parts) and (
-                parts[0].startswith("initiative-") or parts[0] in OUTPUT_DIRS)
-    else:
-        out_rel = rel(root, out_dir).rstrip("/") + "/"
-
-        def in_out(x: str) -> bool:
-            return (x + "/").startswith(out_rel)
+    in_out = output_matcher(root, out_dir)
 
     # 改名：把旧路径映射到当前路径（git log 新的在前，倒着处理）
     to_now: dict[str, str] = {}
@@ -145,7 +220,7 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: d
         if info["type"] == "chore" and info["scope"] == "release":
             continue
         plans = sorted({now(x) for x in c["files"] if in_out(x) and is_plan(Path(x))})
-        live = [p for p in plans if (root / p).is_file()]
+        live = [p for p in plans if ((root / p).is_file() if on_release else p in tracked)]
         if live:  # 实现提交：代码和 plan 一起提交（bmad-build 的做法）
             for p in live:
                 impl.setdefault(p, []).append({**c, **info})
@@ -192,11 +267,8 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: d
         return any(any(ln and not in_out(ln) for ln in chunk.splitlines()) for chunk in out.split("\x1e"))
 
     untracked = []
-    for p in sorted(out_dir.rglob("*.md")) if out_dir.is_dir() else []:
-        if not is_plan(p) or skipped(root, p):
-            continue
-        f = rel(root, p)
-        fm, _ = split_frontmatter(read(p))
+    for f, p, text in plan_sources(root, out_dir, ref, on_release or not has_head, tracked, in_out):
+        fm, _ = split_frontmatter(text)
         commits_for = impl.get(f, [])
         if not releasable(fm, done_plans, f):
             for c in commits_for:  # 工单还没验收，但破坏性的代码已经在发布范围里
@@ -253,9 +325,14 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: d
             merge_changes.append({"sha": mshort, "subject": msubj.strip(), "files": files[:5],
                                   "file_count": len(files)})
 
-    base, base_file = ("", "") if last_tag else project_version(root)
+    base, base_file = ("", "") if last_tag or cls["scheme"] == "date" else project_version(root)
     bump, version = suggest_bump(last_tag, entries, breaking, base)
+    if cls["scheme"] == "date" and version:  # 日期方案：版本号就是定版那天的日期
+        bump, version = "date", next_date_version(last_tag)
     return {"last_tag": last_tag, "range": rng if has_head else "", "first_release": not last_tag,
+            "version_scheme": cls["scheme"], "ignored_tags": cls["bad_dates"],
+            "release_branch": ref_name, "release_commit": ref, "current_branch": branch,
+            "on_release_branch": on_release,
             "base_version": base, "base_version_file": base_file, "entries": entries, "breaking": breaking,
             "suggested_bump": bump, "suggested_version": version,
             "count": sum(len(entries[c]) for c in CATEGORIES if c != "other"),

@@ -8,7 +8,8 @@
   scan  [--initiative <名称>]   只读扫描，向 stdout 输出一个 JSON
   write --block <文件|->         把看板正文写进 kanban.md 的 AUTO 区，手写区原样保留
 
-项目根目录取 --project-root，否则从当前目录向上找第一个含 _bmad/ 的文件夹。
+项目根目录取 --project-root，否则从当前目录向上找第一个含 _bmad/ 的文件夹；git 链接工作树里没有
+_bmad/ 时，根目录是工作树自己，_bmad/ 用主检出目录的。
 退出码：0 成功；1 出错（错误信息在 stderr）；2 kanban.md 的 AUTO 标记不成对，未做任何改动。
 """
 
@@ -26,7 +27,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # 同目录的 kb_*.py 模块
 
-from kb_board import board, plan_index, plan_key, scan_board
+from kb_board import (
+    CONTAINER_PREFIXES,
+    board,
+    container_kind,
+    containers,
+    plan_index,
+    plan_key,
+    scan_board,
+)
 from kb_common import (
     fail,
     fenced_lines,
@@ -47,7 +56,7 @@ from kb_docs import (
     pitfalls,
     project_memory,
 )
-from kb_unreleased import unreleased
+from kb_unreleased import accept_state, output_matcher, unreleased
 from kb_versions import (
     CATEGORIES,
     parse_commit,
@@ -68,10 +77,12 @@ END_RE = re.compile(r"^\s*<!-- END AUTO\b.*-->\s*$")
 
 
 def snapshot(root: Path, out_dir: Path) -> str:
-    """扫描输入的指纹：HEAD、tag、产出目录里的 md/toml、AGENTS.md、Claude Code 记忆。写入前核对，防止旧结果晚写。"""
+    """扫描输入的指纹：HEAD、tag、发布分支、产出目录里的 md/toml、AGENTS.md、Claude Code 记忆。写入前核对，防止旧结果晚写。"""
     import hashlib
     h = hashlib.sha256()
-    for args in (("rev-parse", "-q", "--verify", "HEAD"), ("tag", "-l")):
+    # 发布分支（main / master）也算：待发布按它计算，停在别的分支时它可能单独前进
+    for args in (("rev-parse", "-q", "--verify", "HEAD"), ("tag", "-l"),
+                 ("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/main", "refs/heads/master")):
         r = run(["git", "-C", str(root), *args])
         h.update((r.stdout if r is not None and r.returncode == 0 else "").encode())
     files = [p for p in out_dir.rglob("*") if p.suffix in (".md", ".toml") and p.name != "kanban.md"
@@ -84,6 +95,19 @@ def snapshot(root: Path, out_dir: Path) -> str:
             st = p.stat()
             h.update(f"{p}\0{st.st_mtime_ns}\0{st.st_size}\n".encode())
     return h.hexdigest()[:16]
+
+
+def mark_accept_states(root: Path, out_dir: Path, boards: list, u: dict) -> None:
+    """待验收工单按代码有没有进上一个版本 tag 标 release：released / unreleased / unknown，并在看板列里计数。"""
+    in_out = output_matcher(root, out_dir)
+    for b in boards:
+        rows = b.get("columns", {}).get("to_accept", []) if isinstance(b, dict) else []
+        for r in rows:
+            r["release"] = accept_state(root, u["release_commit"], u["last_tag"], r["plan"], in_out) \
+                if r.get("plan") else "unknown"
+        if rows:
+            b["counts"]["to_accept_by_release"] = {k: sum(1 for r in rows if r["release"] == k)
+                                                   for k in ("released", "unreleased", "unknown")}
 
 
 def cmd_scan(args) -> None:
@@ -114,41 +138,58 @@ def cmd_scan(args) -> None:
         if args.initiative:
             fail(f"找不到 {rel(root, out_dir)}/：还没有任何 BMad 产出，也就没有专项")
         result["warnings"].append(f"产出目录 {rel(root, out_dir)} 不存在：还没有任何 BMad 产出")
-        result["unreleased"] = unreleased(root, out_dir)
+        result["unreleased"] = unreleased(root, out_dir, scheme=cfg["version_scheme"])
         print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
         return
 
     result["index"]["party_memories"] = party_memories(root, out_dir)
     result["index"]["project_memory"] = project_memory(root, out_dir)
-    inits = sorted(d for d in out_dir.iterdir() if d.is_dir() and d.name.startswith("initiative-"))
+    found = containers(out_dir)
+    active = cfg["active_initiative"].strip("/")
+
+    def is_active(d: Path) -> bool:
+        return bool(active) and active in (d.name, rel(out_dir, d))
+
     if args.initiative:
-        want = args.initiative if args.initiative.startswith("initiative-") else f"initiative-{args.initiative}"
-        inits = [d for d in inits if d.name == want]
-        result["filter"] = want
-        if not inits:
-            fail(f"找不到 {rel(root, out_dir)}/{want}/")
-    if cfg["active_initiative"] and not (out_dir / cfg["active_initiative"]).is_dir():
+        name = args.initiative.strip("/")
+        wants = [name] if name.startswith(CONTAINER_PREFIXES) else [p + name for p in CONTAINER_PREFIXES]
+        picked = [d for d, _ in found if d.name in wants]
+        result["filter"] = picked[0].name if picked else wants[0]
+        if not picked:
+            fail(f"在 {rel(root, out_dir)}/ 下找不到 {' / '.join(wants)}")
+        # 选中的容器连同它下面的子 initiative
+        keep = set(picked)
+        for d, parent in found:
+            if parent in keep:
+                keep.add(d)
+        found = [(d, parent) for d, parent in found if d in keep]
+    if active and not any(is_active(d) for d, _ in containers(out_dir)):
         result["warnings"].append(f"active_initiative = {cfg['active_initiative']}，但该文件夹不存在")
 
-    for d in inits:
+    for d, parent in found:
         own = d / f"{d.name}.md"
         fm, _ = split_frontmatter(read(own)) if own.is_file() else ({}, 0)
         has_tree = (d / "tickets" / "tickets.toml").is_file()
+        kids = [k for k, par in found if par == d]
+        files = [p for p in d.rglob("*.md") if not any(p.is_relative_to(k) for k in kids)]  # 子容器单独列
+        fm_parent = fm.get("parent", "") if fm.get("parent") not in (None, "none") else ""
         result["initiatives"].append({
             "folder": d.name,
+            "path": rel(root, d),
+            "kind": container_kind(d),
             "title": fm.get("title", ""),
             "status": fm.get("status", ""),
-            "parent": fm.get("parent", "") if fm.get("parent") not in (None, "none") else "",
-            "active": d.name == cfg["active_initiative"],
+            "parent": fm_parent or (parent.name if parent else ""),
+            "active": is_active(d),
             "board": scan_board(root, d) if has_tree else {"unsliced": True},
-            "items": collect(root, list(d.rglob("*.md"))),
+            "items": collect(root, files),
         })
-    # active 的排第一，其余按文件夹名
-    result["initiatives"].sort(key=lambda x: (not x["active"], x["folder"]))
+    # active 的排第一，其余按路径（子容器紧跟在上级后面）
+    result["initiatives"].sort(key=lambda x: (not x["active"], x["path"]))
 
     if not args.initiative:
         loose = [p for p in out_dir.rglob("*.md")
-                 if not p.relative_to(out_dir).parts[0].startswith("initiative-")
+                 if not p.relative_to(out_dir).parts[0].startswith(CONTAINER_PREFIXES)
                  and p.name != "kanban.md" and p != out_dir / ".memlog.md"]  # 项目记忆单独进资料索引
         backlog = out_dir / "backlog"
         b = scan_board(root, backlog) if backlog.is_dir() else None
@@ -160,7 +201,10 @@ def cmd_scan(args) -> None:
     else:
         done_plans = {p for b in boards if isinstance(b, dict) for p in b.get("done_plans", [])}
         refs = {k: v for b in boards if isinstance(b, dict) for k, v in b.get("plan_refs", {}).items()}
-        result["unreleased"] = unreleased(root, out_dir, done_plans, refs)
+        u = unreleased(root, out_dir, done_plans, refs, scheme=cfg["version_scheme"])
+        result["unreleased"] = u
+        if "error" not in u and u.get("release_commit"):
+            mark_accept_states(root, out_dir, boards, u)
     print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
 
 
