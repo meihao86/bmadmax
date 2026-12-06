@@ -33,6 +33,7 @@ OUTPUT_DIRS = {"backlog", "party-mode", "raw", "notes", "archive"}
 OUTPUT_FILES = {"deferred-work.md", ".memlog.md", "kanban.md"}
 MERGE_CHECK_CAP = 50  # 最多检查几个合并提交
 OFF_FLOW_CAP = 20  # 流程外改动最多列几条
+OPS_FILE = "OPS.md"  # 线上记录（ops.py 维护）
 
 
 def releasable(fm: dict, done_plans: set, f: str) -> bool:
@@ -45,38 +46,40 @@ def releasable(fm: dict, done_plans: set, f: str) -> bool:
 
 def read_log(root: Path, rng: str) -> list[dict]:
     """读取范围内的提交（只看项目目录），带文件变更与改名。路径相对项目根目录。"""
-    out = git(root, "log", rng, "--no-merges", "--relative", "-M", "--name-status",
-              "--format=%x1e%H%x1f%h%x1f%s%x1f%b%x1f", "--", ".") or ""
+    out = git(root, "log", rng, "--no-merges", "--relative", "-M", "--name-status", "--date=format-local:%Y-%m-%d",
+              "--format=%x1e%H%x1f%h%x1f%cd%x1f%s%x1f%b%x1f", "--", ".") or ""
     commits = []
     for chunk in out.split("\x1e"):
         if not chunk.strip():
             continue
         parts = chunk.split("\x1f")
-        if len(parts) < 5:
+        if len(parts) < 6:
             continue
         files, renames = [], []
-        for ln in parts[4].splitlines():
+        for ln in parts[5].splitlines():
             cols = ln.split("\t")
             if len(cols) >= 3 and cols[0].startswith(("R", "C")):
                 renames.append((cols[1], cols[2]))
                 files += [cols[1], cols[2]]
             elif len(cols) >= 2:
                 files.append(cols[1])
-        commits.append({"sha": parts[0].strip(), "short": parts[1].strip(), "subject": parts[2], "body": parts[3],
+        commits.append({"sha": parts[0].strip(), "short": parts[1].strip(), "date": parts[2].strip(),
+                        "subject": parts[3], "body": parts[4],
                         "files": files, "renames": renames})
     return commits
 
 
 def output_matcher(root: Path, out_dir: Path) -> Callable[[str], bool]:
-    """返回判断「相对项目根目录的路径是不是 BMad 产出」的函数。"""
+    """返回判断「相对项目根目录的路径是不是 BMad 产出或记账文件」的函数。线上记录 OPS.md 也算记账文件：
+    只改了它的提交不算对外改动，也不算流程外改动。"""
     if out_dir == root:  # 产出目录就是项目根目录：按名字认出 BMad 产出
         def in_out(x: str) -> bool:
             parts = Path(x).parts
-            return is_plan(Path(x)) or Path(x).name in OUTPUT_FILES or bool(parts) and (
+            return x == OPS_FILE or is_plan(Path(x)) or Path(x).name in OUTPUT_FILES or bool(parts) and (
                 parts[0].startswith(CONTAINER_PREFIXES) or parts[0] in OUTPUT_DIRS)
         return in_out
     out_rel = rel(root, out_dir).rstrip("/") + "/"
-    return lambda x: (x + "/").startswith(out_rel)
+    return lambda x: x == OPS_FILE or (x + "/").startswith(out_rel)
 
 
 def release_branch(root: Path) -> tuple[str, str] | None:
@@ -210,6 +213,7 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: d
     breaking: list[dict] = []
     impl: dict[str, list] = {}
     plain = []
+    days: set[str] = set()  # 有对外改动的日子（按提交时间的本地日期）
     for c in commits:
         if c["sha"] in hidden or not applied[c["sha"]]:
             continue
@@ -219,6 +223,7 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: d
             continue
         if info["type"] == "chore" and info["scope"] == "release":
             continue
+        days.add(c["date"])
         plans = sorted({now(x) for x in c["files"] if in_out(x) and is_plan(Path(x))})
         live = [p for p in plans if ((root / p).is_file() if on_release else p in tracked)]
         if live:  # 实现提交：代码和 plan 一起提交（bmad-build 的做法）
@@ -331,6 +336,7 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: d
         bump, version = "date", next_date_version(last_tag)
     return {"last_tag": last_tag, "range": rng if has_head else "", "first_release": not last_tag,
             "version_scheme": cls["scheme"], "ignored_tags": cls["bad_dates"],
+            "undated_days": sorted(days) if cls["scheme"] == "date" else [],
             "release_branch": ref_name, "release_commit": ref, "current_branch": branch,
             "on_release_branch": on_release,
             "base_version": base, "base_version_file": base_file, "entries": entries, "breaking": breaking,

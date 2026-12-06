@@ -27,6 +27,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # 同目录的 kb_*.py 模块
 
+import ops
 from kb_board import (
     CONTAINER_PREFIXES,
     board,
@@ -56,6 +57,7 @@ from kb_docs import (
     pitfalls,
     project_memory,
 )
+from kb_ops import ops_summary
 from kb_unreleased import accept_state, output_matcher, unreleased
 from kb_versions import (
     CATEGORIES,
@@ -87,7 +89,9 @@ def snapshot(root: Path, out_dir: Path) -> str:
         h.update((r.stdout if r is not None and r.returncode == 0 else "").encode())
     files = [p for p in out_dir.rglob("*") if p.suffix in (".md", ".toml") and p.name != "kanban.md"
              and not skipped(root, p)] if out_dir.is_dir() else []
-    files += [root / n for n in ("AGENTS.md", "CLAUDE.md")]
+    files += [root / n for n in ("AGENTS.md", "CLAUDE.md", "OPS.md")]
+    with contextlib.suppress(Exception):  # 线上记录的待提交队列
+        files += sorted(ops.queue_dir(root).glob("*.json"))
     cm = claude_memory(root)
     files += [Path(i["file"]) for i in cm["items"]] if cm else []
     for p in sorted(set(files)):
@@ -95,6 +99,14 @@ def snapshot(root: Path, out_dir: Path) -> str:
             st = p.stat()
             h.update(f"{p}\0{st.st_mtime_ns}\0{st.st_size}\n".encode())
     return h.hexdigest()[:16]
+
+
+def scan_ops(root: Path, boards: list, u: dict) -> dict:
+    """线上部分：OPS.md、待提交队列，加上发布分支上的 tag（算「已定版没上线」）。"""
+    ref = u.get("release_commit") if isinstance(u, dict) else ""
+    r = run(["git", "-C", str(root), "tag", "--merged", ref, "-l"]) if ref else None
+    tags = [t.strip() for t in r.stdout.splitlines() if t.strip()] if r is not None and r.returncode == 0 else []
+    return ops_summary(root, tags, boards, u)
 
 
 def mark_accept_states(root: Path, out_dir: Path, boards: list, u: dict) -> None:
@@ -127,6 +139,7 @@ def cmd_scan(args) -> None:
         "index": {"adrs": find_adrs(root), "party_memories": [], "project_memory": None,
                   "claude_memory": claude_memory(root)},
         "unreleased": None,
+        "ops": None,
         "snapshot": None,
         "warnings": [],
     }
@@ -139,6 +152,7 @@ def cmd_scan(args) -> None:
             fail(f"找不到 {rel(root, out_dir)}/：还没有任何 BMad 产出，也就没有专项")
         result["warnings"].append(f"产出目录 {rel(root, out_dir)} 不存在：还没有任何 BMad 产出")
         result["unreleased"] = unreleased(root, out_dir, scheme=cfg["version_scheme"])
+        result["ops"] = scan_ops(root, [], result["unreleased"])
         print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
         return
 
@@ -198,6 +212,7 @@ def cmd_scan(args) -> None:
         ([result["unassigned"]["backlog"]] if result["unassigned"] and result["unassigned"]["backlog"] else [])
     if args.initiative:  # 待发布是全项目范围，只看一个专项时拿不到其他专项的验收状态
         result["unreleased"] = {"skipped": "只看单个专项时不计算待发布和流程外改动；去掉 --initiative 再看"}
+        result["ops"] = {"skipped": "线上部分是全项目范围；去掉 --initiative 再看"}
     else:
         done_plans = {p for b in boards if isinstance(b, dict) for p in b.get("done_plans", [])}
         refs = {k: v for b in boards if isinstance(b, dict) for k, v in b.get("plan_refs", {}).items()}
@@ -205,6 +220,7 @@ def cmd_scan(args) -> None:
         result["unreleased"] = u
         if "error" not in u and u.get("release_commit"):
             mark_accept_states(root, out_dir, boards, u)
+        result["ops"] = scan_ops(root, boards, u)
     print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
 
 
