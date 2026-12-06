@@ -22,6 +22,8 @@ CODE_RE = re.compile(r"(代码|默认值|接口|页面|组件|函数|测试|重�
 DEPLOY_RE = re.compile(r"(上线|部署|发布到|deploy)", re.IGNORECASE)
 ROLLBACK_RE = re.compile(r"(回退|回滚|rollback|roll back)", re.IGNORECASE)
 OPEN_COLUMNS = ("blocked", "in_progress", "ready_to_start", "ready_to_refine", "to_accept")
+# bmadx-install 写进 AGENTS.md 的规则区块：里面本来就有「上线」「回退」这些字，检查命令时要跳过
+MANAGED_BLOCK_RE = re.compile(r"<!--\s*(bmadx|bmad-max):glossary\s*-->.*?<!--\s*/\1:glossary\s*-->", re.DOTALL)
 
 
 def parse_time(s: str) -> dt.datetime | None:
@@ -33,16 +35,18 @@ def parse_time(s: str) -> dt.datetime | None:
     return None
 
 
-def version_key(v: str) -> tuple | None:
-    """把版本号换成可比较的键：日期版本和语义化版本各成一类，不跨类比较。"""
-    dk = date_key(v)
+def version_key(v: str, scheme: str = "") -> tuple | None:
+    """把版本号换成可比较的键：日期版本和语义化版本各成一类，不跨类比较。两种都说得通的按项目的版本方案。"""
+    dk, sk = date_key(v), semver_key(v)
+    if dk and sk:
+        return ("semver", sk) if scheme == "semver" else ("date", dk)
     if dk:
         return ("date", dk)
-    sk = semver_key(v)
     return ("semver", sk) if sk else None
 
 
-def ops_summary(root: Path, tags: list[str], boards: list, unreleased: dict, today: dt.date | None = None) -> dict:
+def ops_summary(root: Path, tags: list[str], boards: list, unreleased: dict, today: dt.date | None = None,
+                scheme: str = "") -> dict:
     """线上部分的扫描结果。tags 是发布分支上的全部 tag。"""
     today = today or dt.date.today()
     try:
@@ -56,20 +60,21 @@ def ops_summary(root: Path, tags: list[str], boards: list, unreleased: dict, tod
     envs: dict[str, dict] = {}
     for r in events:  # 按时间顺序，后面的成功上线或回退覆盖前面的
         if r["type"] in ("上线", "回退") and r["result"].strip().lower() in ops.RESULTS_OK:
-            envs[r["env"]] = {"version": r["content"], "since": r["time"], "type": r["type"], "id": r["id"]}
+            envs[r["env"]] = {"version": r["content"], "since": r["time"], "type": r["type"], "id": r["id"],
+                              "line": r.get("line"), "queued": bool(r.get("queued"))}
 
     not_deployed = {}
     for env, cur in envs.items():
-        ck = version_key(cur["version"])
+        ck = version_key(cur["version"], scheme)
         if ck:
-            newer = [t for t in tags if (k := version_key(t)) and k[0] == ck[0] and k[1] > ck[1]]
+            newer = [t for t in tags if (k := version_key(t, scheme)) and k[0] == ck[0] and k[1] > ck[1]]
             if newer:
-                not_deployed[env] = sorted(newer, key=lambda t: version_key(t)[1])
+                not_deployed[env] = sorted(newer, key=lambda t: version_key(t, scheme)[1])
 
     opens = ops.open_items(allrecs)
     todos = []
     for r in opens:
-        item = {k: r[k] for k in ("id", "type", "content", "reason", "due", "time")}
+        item = {k: r.get(k) for k in ("id", "type", "content", "reason", "due", "time", "line", "source")}
         due = parse_time(r["due"])
         item["overdue"] = bool(r["type"] == "待办" and due and due.date() < today)
         item["queued"] = bool(r.get("queued"))
@@ -77,17 +82,18 @@ def ops_summary(root: Path, tags: list[str], boards: list, unreleased: dict, tod
     todos.sort(key=lambda x: (not x["overdue"], parse_time(x["due"]) or dt.datetime.max, x["time"]))
 
     since = dt.datetime.combine(today, dt.time()) - dt.timedelta(days=FREQUENT_DAYS)
+    until = dt.datetime.combine(today, dt.time.max)
     groups: dict[tuple, list] = {}
-    for r in events:
+    for r in events:  # 只算成功的改动；失败的尝试不算「改了一次」
         t = parse_time(r["time"])
-        if r["type"] == "设置" and t and t >= since:
+        if r["type"] == "设置" and t and since <= t <= until and r["result"].strip().lower() in ops.RESULTS_OK:
             groups.setdefault((r["env"], r["object"]), []).append(r)
     frequent = [{"env": e, "object": o, "count": len(rs),
                  "changes": [{"time": r["time"], "content": r["content"], "reason": r["reason"]} for r in rs]}
                 for (e, o), rs in groups.items() if len(rs) >= FREQUENT_COUNT]
 
     agents = root / "AGENTS.md"
-    text = read(agents) if agents.is_file() else ""
+    text = MANAGED_BLOCK_RE.sub("", read(agents)) if agents.is_file() else ""
     commands = {"deploy": bool(DEPLOY_RE.search(text)), "rollback": bool(ROLLBACK_RE.search(text))}
 
     return {
@@ -98,7 +104,8 @@ def ops_summary(root: Path, tags: list[str], boards: list, unreleased: dict, tod
         "not_deployed": not_deployed,
         "open": [t for t in todos if t["type"] == "待办"],
         "deferred": [t for t in todos if t["type"] == "暂缓"],
-        "recent": [{k: r[k] for k in ("id", "time", "type", "env", "object", "content", "reason", "approved", "result")}
+        "recent": [{k: r.get(k) for k in ("id", "time", "type", "env", "object", "content", "reason", "approved",
+                                          "result", "line")}
                    | {"queued": bool(r.get("queued"))} for r in reversed(events[-RECENT_EVENTS:])],
         "frequent_settings": frequent,
         "commands_in_agents": commands,
@@ -116,14 +123,16 @@ def suspect_tickets(boards: list, unreleased: dict) -> list[dict]:
         for col in OPEN_COLUMNS:
             for r in cols.get(col, []):
                 title = str(r.get("title", ""))
-                if SETTING_RE.search(title) and not CODE_RE.search(title) and r.get("ref") not in seen:
-                    seen.add(r.get("ref"))
-                    out.append({"ref": r.get("ref"), "title": title, "column": col, "why": "标题只说调设置或开关"})
+                key = (r.get("plan") or r.get("epic"), r.get("ref"))  # 同一个局部编号在不同专项里会重复
+                if SETTING_RE.search(title) and not CODE_RE.search(title) and key not in seen:
+                    seen.add(key)
+                    out.append({"ref": r.get("ref"), "title": title, "column": col, "plan": r.get("plan"),
+                                "why": "标题只说调设置或开关"})
     entries = unreleased.get("entries", {}) if isinstance(unreleased, dict) else {}
     for items in entries.values():
         for e in items:
-            if e.get("no_impl") and e.get("ref") not in seen:
-                seen.add(e.get("ref"))
+            if e.get("no_impl") and e.get("ref") and (e.get("file"), e.get("ref")) not in seen:  # 不挂工单的 build 不算
+                seen.add((e.get("file"), e.get("ref")))
                 out.append({"ref": e.get("ref"), "title": e.get("title"), "plan": e.get("file"),
                             "why": "已验收，但找不到改过产品文件的实现提交"})
     return out

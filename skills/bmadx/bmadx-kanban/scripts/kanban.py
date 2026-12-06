@@ -109,7 +109,7 @@ def scan_ops(root: Path, boards: list, u: dict) -> dict:
     ref = u.get("release_commit") if isinstance(u, dict) else ""
     r = run(["git", "-C", str(root), "tag", "--merged", ref, "-l"]) if ref else None
     tags = [t.strip() for t in r.stdout.splitlines() if t.strip()] if r is not None and r.returncode == 0 else []
-    return ops_summary(root, tags, boards, u)
+    return ops_summary(root, tags, boards, u, scheme=u.get("version_scheme", "") if isinstance(u, dict) else "")
 
 
 def mark_accept_states(root: Path, out_dir: Path, boards: list, u: dict) -> None:
