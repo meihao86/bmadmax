@@ -30,6 +30,8 @@ uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" scan
 读输出里的 `unreleased`（字段含义见 bmadx-kanban 的 `references/sources.md` 第六部分）：
 
 - 有 `error`：原样转述，停下。`warnings` 不为空时告诉用户。
+- `version_scheme` 是 `date`（按日期定版的项目）：本技能这一版还不支持按日期定版，告诉用户，停下；日期定版目前照旧手工做（打带说明的标签，CHANGELOG 的「## 未发布」改名为版本号）。待发布的内容可以参考看板「六、待发布」。
+- `on_release_branch` 为 false：待发布是按发布分支 `release_branch` 算的，当前分支 `current_branch` 不是它。请用户先切到发布分支再运行，停下。
 - `count` 为 0 且 `breaking` 为空：再看 `merge_changes` 和 CHANGELOG.md 的 `## [Unreleased]` 段落有没有用户手写的内容。有任何一样就继续（这时 `suggested_version` 为空，请用户定版本号）；都没有才告诉用户上次发版以来没有可发布的改动，停下。
 - `first_release` 为 true：这是首次发版，范围是整个提交历史。条目很多时，问用户是全部列出，还是从某个提交开始算，或者只写一条「首个版本」。
 - `untracked_plans` 不为空：产出目录不受版本管理，plan 没法和提交对应，条目都按提交列出。起草时可以参考这些 plan 的标题和 Intent，把提交说明改写得更清楚，但每条仍以提交为准。

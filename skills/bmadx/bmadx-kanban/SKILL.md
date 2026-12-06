@@ -23,7 +23,7 @@ description: 汇总 BMad 项目的进度、待澄清、注意事项、暂缓事�
 uv run "{skill-root}/scripts/kanban.py" scan
 ```
 
-用户给了 initiative 名称时加 `--initiative <名称>`（可省略 `initiative-` 前缀），这时只扫这一个，不含「未归属」，也不计算待发布和流程外改动。**单专项的结果只在对话里显示，不写 `kanban.md`**（`kanban.md` 永远是全项目的看板）：按第 2、3 步整理后直接回复给用户，跳过第 4 步。
+用户给了专项名称时加 `--initiative <名称>`：initiative、program（BMad 7）或独立 epic 的文件夹名，可省略 `initiative-`、`program-`、`epic-` 前缀。这时只扫这一个（连同它下面的子 initiative），不含「未归属」，也不计算待发布和流程外改动。**单专项的结果只在对话里显示，不写 `kanban.md`**（`kanban.md` 永远是全项目的看板）：按第 2、3 步整理后直接回复给用户，跳过第 4 步。
 
 记下输出里的 `snapshot`，第 4 步写入时要用。
 

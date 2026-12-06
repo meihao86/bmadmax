@@ -6,8 +6,8 @@
 
 - 每条一行：`- [ref] 标题 · 关键信息 · [来源](文件路径#L行号)`。来源链接用相对项目根目录的路径。
 - 某一节或其中某个小节（如「阻塞」）没有内容，就省略它，不写「无」。全部为空时只写概览和一句「暂无待办」。
-- 多个 initiative 时，第一到第四部分都按 initiative 分小节（`### initiative-xxx`），顺序与概览表一致；`done` 或 `dropped` 的 initiative 在第一、二部分不展开，但第三部分的暂缓和第四部分的复盘遗留照样列出（专项结束不等于遗留落实了）。概览里，子 initiative 缩进列在父 initiative 下面，按 `tickets.py` 给出的构建顺序排列。
-- 概览里进度类各格的写法：`board.error` 或 `parent: true` 的 initiative 写 `–`，`error` 的原因写进扫描提示；有 `approximate` 时数字照填，在 initiative 名后加「（近似）」。
+- 「专项」指 `initiatives[]` 里的每一项：program、initiative 或独立的 epic（看 `kind`）。多个专项时，第一到第四部分都按专项分小节（`### initiative-xxx`，program 和独立 epic 同样用文件夹名），顺序与概览表一致；`done` 或 `dropped` 的专项在第一、二部分不展开，但第三部分的暂缓和第四部分的复盘遗留照样列出（专项结束不等于遗留落实了）。概览里，子 initiative 缩进列在它的 program 或父 initiative 下面（按 `parent` 对应），按 `tickets.py` 给出的构建顺序排列。
+- 概览里进度类各格的写法：`board.error` 或 `parent: true` 的专项（program 和父 initiative）写 `–`，`error` 的原因写进扫描提示；有 `approximate` 时数字照填，在 initiative 名后加「（近似）」。
 - 第五、六部分不计入概览表。
 - 未修的 `Patch` 评审项缩进列在对应工单下面（通常在「已构建待验收」里），提醒验收前处理。
 - 第二到第四部分每条以来源标签开头，写法见下文「来源标签」，例如 `- 【PRD】是否需要发票功能？ · [prd-checkout.md:14](…)`。
@@ -34,7 +34,8 @@
 - [1.3] Tax rules · 待回答：税率按省还是按城市？
 
 ### 已构建待验收
-- [1.1] Pricing scaffold · 看过后对 Sofia 说 "mark story 1.1 done" · [plan](…)
+- [1.1] Pricing scaffold · 已定版 · 看过后对 Sofia 说 "mark story 1.1 done" · [plan](…)
+- [1.2] Discount codes · 未定版 · 看过后对 Sofia 说 "mark story 1.2 done" · [plan](…)
 
 ### 进行中
 ### 待开工
@@ -171,7 +172,8 @@
 
 ## 待发布的写法
 
-- 第一行写上次发版的 tag（没有就写「尚未发版」）、建议版本号和升级原因，以及「发版运行 `/bmadx-release`」。
+- 第一行写上次发版的 tag（没有就写「尚未发版」）、建议版本号和升级原因，以及「发版运行 `/bmadx-release`」。`version_scheme` 为 `date` 时，建议版本号就是今天的日期版本，不写升级原因；`/bmadx-release` 这一版还不支持日期定版，改写「日期定版照旧手工做」。
+- `on_release_branch` 为 false 时，在第一行后面注明「按 <release_branch> 计算，当前在 <current_branch>」。`ignored_tags` 不为空时写进扫描提示：这些标签像写错的日期，被忽略了。
 - 按新增、变更、修复、移除、安全分小节；`breaking` 里的条目单列在最前面的「破坏性变更」小节，不在原类别重复；「其他」不列，只在末尾写「另有 N 条其他改动」。
 - 每条写成给人看的一句话：plan 条目用标题，必要时读 plan 的 Intent 改写得更清楚，附「工单 <编号>」和 plan 链接；提交条目附「提交 <短 SHA>」。
 - 带 `shipped_earlier` 的注明「已随 <上一个 tag> 发布，本次补记」，带 `rework` 的注明「对已发布功能的修改」，带 `no_impl` 的注明「没找到实现提交，请核对」，带 `plan_deleted` 的注明「plan 已删除」。
@@ -198,9 +200,10 @@
 ## 计数口径
 
 - 阻塞、待验收、进行中、待开工：对应 `counts` 里的 `blocked`、`to_accept`、`in_progress`、`ready_to_start`。
+- 待验收的每条按 `release` 注明「已定版」（`released`：代码已随上一个版本 tag 发出，等验收）、「未定版」（`unreleased`）或「定版状态未知」（`unknown`）；有 `counts.to_accept_by_release` 时，概览的待验收格写成「总数（已定版 N）」。
 - 待细化：`ready_to_refine` + `unrefined_epics`。
 - 待澄清：经你判断后仍然开着的 Open question、Assumption、Unknown、Parked、Source conflict、memlog 和项目记忆的 question / assumption、plan 的 `Decision` 评审项、Open Questions 和评审未定项、PRD 和复盘的 Open questions。
-- 暂缓：去重后的 deferred-work、plan deferred、架构 Deferred、PRD 推迟项、走查遗留、复盘里 defer 的发现。
+- 暂缓：去重后的 deferred-work、plan deferred、架构文档的暂缓段（`architecture_deferred` 里除 `Open questions` 以外的，含 BMad 7 的 Explicitly deferred decisions、Spine impact and deferred）、UX 文档的 System impact and deferred、PRD 推迟项、走查遗留、复盘里 defer 的发现。
 - 未修的 `Patch` 评审项不单独计数。
 - 复盘遗留：没落实的复盘行动项（含上一轮复盘 `Previous-retro follow-through` 里记为没落实的）、会议笔记里的阻塞、行动项和承诺、postmortem 行动项、安全评审的整改计划。
 - 待澄清另外包括：研究、UX、安全评审、规划文档里仍开着的 Open questions，以及【建议复审】的 plan。
