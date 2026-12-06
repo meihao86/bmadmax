@@ -1,12 +1,14 @@
 ---
 name: bmadx-release
-description: 手动定版发版：汇总上次发版以来可发布的改动，建议版本号，经用户确认后写入 CHANGELOG.md、更新版本号、本地提交并打 tag（不 push）。只在用户输入 /bmadx-release 时使用。
+description: 手动定版发版：汇总上次发版以来可发布的改动，建议版本号（语义化版本），或按日期补齐还没定版的日子（日期版本 vYY.MM.DD），经用户确认后写入 CHANGELOG.md、本地提交并打 tag（不 push）。只在用户输入 /bmadx-release 时使用。
 disable-model-invocation: true
 ---
 
 # bmadx-release
 
-把上一个版本 tag 以来可发布的改动定成一个新版本。待发布内容和看板「六、待发布」来自同一份扫描数据。
+把上一个版本 tag 以来可发布的改动定成新版本。待发布内容和看板「六、待发布」来自同一份扫描数据。
+
+项目的版本方案（`bmad setup` 时回答的 `version_scheme`，扫描结果 `unreleased.version_scheme`）决定走哪条路：`semver` 走第 1 到 6 步；`date` 走下面的「日期定版」一节，不走第 2 到 6 步。
 
 ## 规则
 
@@ -30,7 +32,7 @@ uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" scan
 读输出里的 `unreleased`（字段含义见 bmadx-kanban 的 `references/sources.md` 第六部分）：
 
 - 有 `error`：原样转述，停下。`warnings` 不为空时告诉用户。
-- `version_scheme` 是 `date`（按日期定版的项目）：本技能这一版还不支持按日期定版，告诉用户，停下；日期定版目前照旧手工做（打带说明的标签，CHANGELOG 的「## 未发布」改名为版本号）。待发布的内容可以参考看板「六、待发布」。
+- `version_scheme` 是 `date`：转到「日期定版」一节。
 - `on_release_branch` 为 false：待发布是按发布分支 `release_branch` 算的，当前分支 `current_branch` 不是它。请用户先切到发布分支再运行，停下。
 - `count` 为 0 且 `breaking` 为空：再看 `merge_changes` 和 CHANGELOG.md 的 `## [Unreleased]` 段落有没有用户手写的内容。有任何一样就继续（这时 `suggested_version` 为空，请用户定版本号）；都没有才告诉用户上次发版以来没有可发布的改动，停下。
 - `first_release` 为 true：这是首次发版，范围是整个提交历史。条目很多时，问用户是全部列出，还是从某个提交开始算，或者只写一条「首个版本」。
@@ -113,9 +115,60 @@ uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" scan
 
 任何一步失败就停下，说明已经做了哪几步、当前状态；不要用 `reset --hard` 之类的破坏性操作回滚，由用户决定怎么处理。
 
+## 日期定版（`version_scheme` 为 `date`）
+
+一次补齐所有还没定版的日子：有改动的每一天一个版本，版本号就是那天的日期 `vYY.MM.DD`，同一天再定一版是 `vYY.MM.DD.1`、`.2`……（旧写法 `vYYYY.MM.DD(.N)` 共用序号）。标签打在哪由脚本决定：更早的日子打在当天最后一个提交上，版本说明写进标签注释；最新的一天打在这次的 CHANGELOG 提交上。
+
+### D1. 先刷新看板
+
+运行 bmadx-kanban 技能刷新 `kanban.md`，让用户看到这次要定版的内容。看板写入失败不影响定版，在汇报里说明。
+
+### D2. 生成计划（只读）
+
+```bash
+uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" release-plan
+```
+
+输出是一个 JSON：
+- `ok` 为 false：原样转述 `error`，停下。退出码 2 表示现在不安全：不在发布分支、工作区不干净、git 被占用、提交日期前后交错、远端已有同名标签。
+- 错误说要指定起点（项目还没有任何日期标签）：问用户从哪天或哪个提交开始算，然后加 `--since <YYYY-MM-DD 或提交号>` 重跑。
+- `days` 为空：上次定版以来没有可定版的改动，告诉用户，停下。
+- `active_plans` 不为空：这些 plan 正在构建（`in-progress`、`in-review`）。列给用户，问他确认现在没有会话在构建；没确认不往下走。
+- `warnings` 不为空时告诉用户（比如连不上远端，没能核对远端的标签）。
+
+### D3. 起草每天的版本说明
+
+每个 `days` 条目写一段说明，只写正文，不写 `## 版本号` 标题（脚本会加）：
+- 按「新增、变更、修复、移除、安全」分小节，用 `### 新增` 这样的三级标题；空的分类不写，不能出现二级标题。
+- 每条写成给人看的一句话，依据是那天的 `commits`（提交说明、`plans`）。提交带了 plan 时，读 plan 的标题和 Intent 写得更清楚，有工单编号就附「工单 <ref>」（编号见 D1 刷新看板时扫描结果里各专项 `board.plan_refs`）。破坏性变更（`breaking`）放在最前面的「### 破坏性变更」。
+- `unreleased_notes` 是 CHANGELOG「## 未发布」里手写的内容：把每一条放进它所属的那一天，每条只用一次；判断不了属于哪天的放进最新一天。定版后「未发布」会被清空。
+- 只写确实发生的改动，不编造。
+
+### D4. 展示计划，等用户确认
+
+一次性列出：每一天的标签名、指向的提交（`short`，最新一天写「这次的 CHANGELOG 提交」）、那天的说明全文，以及提交信息 `chore(release): 定版 <最新的标签>`。问用户「确认按这个计划定版吗？」。要改就改了再展示，直到用户明确同意。
+
+### D5. 执行
+
+把 D2 的计划 JSON 原样加上每天的 `notes`（D3 写的正文），交给脚本：
+
+```bash
+uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" release-apply --plan - <<'PLAN'
+（D2 的 JSON，days 里每项加上 "notes"）
+PLAN
+```
+
+- 成功：输出 `tags`（标签 → 提交）、`changelog_commit` 和推送命令 `push`。
+- 错误说计划之后发布分支或标签变了：从 D2 重新来，不要拿旧计划去定。
+- 中途失败（比如提交钩子拒绝）：已打的标签保留，`CHANGELOG.md` 已恢复原样，进度存在 `.git/bmadx/release-state.json`。告诉用户原因；问题解决后用同一份计划重跑 `release-apply`，脚本只补没做完的步骤。不要手动删标签或 `reset --hard`。
+
+### D6. 再刷新一次看板
+
+运行 bmadx-kanban 技能，让「六、待发布」清空。
+
 ## 汇报
 
-用简体中文，简短列出：版本号、提交 SHA、tag、CHANGELOG.md 新增的段落标题、改了哪些版本号文件和 lock 文件、跳过的待验收工单、看板是否已刷新。最后给出推送命令，说明需要用户授权才推送：
+用简体中文，简短列出：版本号、提交 SHA、tag、CHANGELOG.md 新增的段落标题、改了哪些版本号文件和 lock 文件、跳过的待验收工单、看板是否已刷新。日期定版时列出每个标签和它指向的提交，推送命令用 `release-apply` 输出的 `push`。最后给出推送命令，说明需要用户授权才推送：
 
 ```bash
 git push && git push origin <tag>

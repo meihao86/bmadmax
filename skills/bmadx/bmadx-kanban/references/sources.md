@@ -12,7 +12,8 @@
 | `pitfalls` | 项目根目录 `AGENTS.md`（或 `CLAUDE.md`）里标题含 pitfall 的段落，`bmad-project-context` 维护。放进第二部分「注意事项」，只给条数和链接，不展开 |
 | `index` | 第五部分资料索引里全项目范围的条目，见下文 |
 | `unreleased` | 第六部分待发布，见下文 |
-| `snapshot` | 扫描输入的指纹（HEAD、tag、发布分支 main / master、产出目录里的 md 和 toml、AGENTS.md、Claude Code 记忆）。写入时用 `--snapshot` 传回，脚本核对扫描之后没有变化；带 `--initiative` 时为 null，单专项的结果不写入 |
+| `ops` | 线上部分，见下文「七、线上」；带 `--initiative` 时为 `{"skipped": …}` |
+| `snapshot` | 扫描输入的指纹（HEAD、tag、发布分支 main / master、产出目录里的 md 和 toml、AGENTS.md、OPS.md 和线上记录的待提交队列、Claude Code 记忆）。写入时用 `--snapshot` 传回，脚本核对扫描之后没有变化；带 `--initiative` 时为 null，单专项的结果不写入 |
 | `warnings` | 产出目录不存在、active initiative 文件夹不存在、产出目录就是项目根目录等 |
 
 ## 一、进度（`board`）
@@ -126,6 +127,26 @@
 | `merge_changes` | 合并提交在合并时另外改动的产出目录外文件（`git show --remerge-diff`，需要 git 2.36 以上），普通提交里没有这些改动。带 `sha`、`subject`、`files`、`file_count`；最多检查 50 个合并提交 |
 | `suggested_bump` / `suggested_version` | 建议的升级级别和版本号：有破坏性变更升主版本号（major；0.x 阶段升次版本号），有新增升次版本号（minor），否则升修订号（patch）；上一个 tag 是预发布版时为 `release`，建议定稿成同号正式版；日期方案时为 `date`，版本号是今天的日期（今天已经定过版就加序号，如 `v26.12.07.1`）；没有可发布的改动时为空 |
 | `count` | 除「其他」外的条目数（破坏性变更条目按原类别计入） |
-| `off_flow` / `off_flow_total` | 流程外改动：范围内改了产出目录外的文件、却没有 plan 一起提交的提交（没走 `bmad-build`），最新的在前，最多 20 条；`off_flow_total` 是总数。每条带 `sha`、`subject`、`files`（最多 5 个）、`file_count`。和 `entries` 里 `source: commit` 的条目基本是同一批提交（不含 `plan_deleted` 的），用途不同：这里提醒哪些改动没留下 plan、决定和暂缓记录 |
+| `off_flow` / `off_flow_total` | 流程外改动：范围内改了产出目录外的文件、却没有 plan 一起提交的提交（没走 `bmad-build`；只改了线上记录 `OPS.md` 的不算），最新的在前，最多 20 条；`off_flow_total` 是总数。每条带 `sha`、`subject`、`files`（最多 5 个）、`file_count`。和 `entries` 里 `source: commit` 的条目基本是同一批提交（不含 `plan_deleted` 的），用途不同：这里提醒哪些改动没留下 plan、决定和暂缓记录 |
+| `undated_days` | 日期方案时，上一个版本 tag 以来有对外改动、还没定版的日子（`YYYY-MM-DD`，按提交时间的本地日期）；不是日期方案时为空 |
 | `warnings` | 读取 git 超时等，写进扫描提示 |
 | `error` | 无法计算待发布内容的原因（如不是 git 仓库、找不到发布分支），写进扫描提示 |
+
+## 七、线上（`ops`）
+
+线上记录 `OPS.md` 在项目根目录，由 bmadx 自带的 `_bmad/bmadx/scripts/ops.py` 维护：哪一版在哪个环境什么时候上线、线上设置改动、服务器操作，以及线上待办和暂缓。记录先进待提交队列（`.git/bmadx/ops-pending/`，不在工作区），在发布分支上、工作区干净时由 `ops.py flush` 提交进 `OPS.md`。线上记录不算待发布，也不算开发进度。
+
+| 字段 | 含义 |
+|---|---|
+| `file` | `OPS.md`；还没有时为 null |
+| `count` / `pending` | `OPS.md` 里的记录条数；队列里还没提交的条数 |
+| `envs` | 各环境当前的版本：按时间最后一条结果为成功的「上线」或「回退」。带 `version`、`since`、`type`、`id` |
+| `not_deployed` | 各环境比当前版本新、已经打了 tag 却还没上线的版本（同一种版本方案里比较） |
+| `open` | 还开着的线上待办（没被「完成」「放弃」关闭）：`overdue` 为 true 表示到期时间已过；`queued` 表示还在队列里 |
+| `deferred` | 还开着的线上暂缓，`due` 是重新考虑的条件 |
+| `recent` | 最近 10 条线上改动（上线、回退、设置、服务器），最新的在前 |
+| `frequent_settings` | 30 天内同一环境同一对象改了 3 次以上的设置，带每次的改动和原因：提示考虑固化进代码 |
+| `commands_in_agents` | 项目 `AGENTS.md` 里有没有写上线（`deploy`）和回退（`rollback`）命令（按关键词粗判） |
+| `undated_days` | 同 `unreleased.undated_days` |
+| `suspect_tickets` | 疑似线上事务的工单：还没完成、标题只说调设置或开关的；或已验收、却找不到改过产品文件的实现提交的。只做提示 |
+| `warnings` / `error` | `OPS.md` 里认不出的行、队列文件读不出来、不在 git 仓库等，写进扫描提示 |

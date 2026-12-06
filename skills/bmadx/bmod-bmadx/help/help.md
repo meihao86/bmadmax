@@ -5,10 +5,12 @@ bmadx 给 BMad Method 加上看板和发版。技能正文是简体中文。
 | 技能 | 做什么 | 什么时候推荐 | 产出 |
 |---|---|---|---|
 | `bmadx-kanban` | 把散在 BMad 产出里的进度、待澄清、暂缓、复盘遗留、流程外改动、待发布改动和资料索引（ADR、研究、实现笔记、项目记忆等）汇总成一页看板。只读，不改工单 | 用户问进度、待办、还有什么没做、看板；Sofia 标完 done、跑完 code review 或一批 `bmad-build-auto` 之后 | 项目根目录的 `kanban.md`（写进本地 `.git/info/exclude`，不进版本管理），手写区每次原样保留 |
-| `bmadx-release` | 手动发版：汇总发布分支（main）上个版本 tag 以来可发布的改动，建议版本号（按日期定版的项目暂不支持），用户确认后写 `CHANGELOG.md`、改版本号、本地提交并打 tag，不 push | 用户要发版、定版本、写 changelog；看板「六、待发布」有内容时 | `CHANGELOG.md`、版本号文件、一个 `chore(release)` 提交和带说明的 tag |
+| `bmadx-release` | 手动定版：汇总发布分支（main）上个版本 tag 以来可发布的改动，建议语义化版本号；日期方案的项目按天补齐还没定版的日子（vYY.MM.DD），用户确认后写 `CHANGELOG.md`、改版本号、本地提交并打 tag，不 push | 用户要发版、定版本、写 changelog；看板「六、待发布」有内容时 | `CHANGELOG.md`、版本号文件、一个 `chore(release)` 提交和带说明的 tag |
 
 看板认 BMad 6.13 和 7.2 的产出（7.2 的 program、独立 epic、架构和 UX 文档）。项目记忆「记住」用 bmadx 自带的 `_bmad/bmadx/scripts/memlog.py`。
 
 `bmadx-install` 还给 `bmad-build`、`bmad-build-auto` 加了测试范围规则：按用户全局规则的「测试编写」一节（没有时用缺省口径）决定哪些情况配测试，评审也会提合并和删除测试。
 
 `bmad-build` 和 `bmad-retrospective` 完成后自动刷新看板，靠的是全局技能 `bmadx-install` 写的 `_bmad/custom/` 覆盖；没装过时建议用户在项目里运行 `/bmadx-install`。
+
+线上记录：项目根目录的 `OPS.md` 记哪一版何时上线、线上设置改动、服务器操作和线上待办，由 `_bmad/bmadx/scripts/ops.py` 维护（先进队列，在 main 上、工作区干净时提交）。改线上设置不建工单；看板第七部分展示线上版本和线上待办。

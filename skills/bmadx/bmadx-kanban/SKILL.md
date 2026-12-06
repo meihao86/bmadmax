@@ -1,6 +1,6 @@
 ---
 name: bmadx-kanban
-description: 汇总 BMad 项目的进度、待澄清、注意事项、暂缓事项和复盘遗留，并附：上次发版以来的待发布改动（changelog 草稿），以及 ADR、研究文档、实现笔记、讨论组记忆、项目记忆和 Claude Code 本机记忆的资料索引，生成或刷新项目根目录的 kanban.md 看板（只读，不改任何工单）。用户输入 /bmadx-kanban，或说「看板」「刷新看板」「kanban」「待办都有什么」时使用；后面跟一个 initiative 名称时只看那一个。
+description: 汇总 BMad 项目的进度、待澄清、注意事项、暂缓事项和复盘遗留，并附：线上记录（OPS.md 里的线上版本、线上待办和改动）、上次发版以来的待发布改动（changelog 草稿），以及 ADR、研究文档、实现笔记、讨论组记忆、项目记忆和 Claude Code 本机记忆的资料索引，生成或刷新项目根目录的 kanban.md 看板（只读，不改任何工单）。用户输入 /bmadx-kanban，或说「看板」「刷新看板」「kanban」「待办都有什么」时使用；后面跟一个 initiative 名称时只看那一个。
 ---
 
 # bmadx-kanban
@@ -9,6 +9,7 @@ description: 汇总 BMad 项目的进度、待澄清、注意事项、暂缓事�
 
 ## 规则
 
+- **开发和线上分开**：BMad 产出（工单、plan、memlog 等）是开发的事；`OPS.md` 和线上记录队列是线上的事，单独成节，不算开发进度和待发布。
 - **只读**：除了 `kanban.md`，以及本地 `.git/info/exclude` 里的一行 `kanban.md`（不受版本管理，不会让工作区出现未提交的改动），不改任何文件。不调用 `tickets.py mark`，不改工单、plan、memlog。要改状态，提醒用户找 Sofia（`bmad-agent-po`）。
 - **手写区原样保留**：只重写 `BEGIN AUTO` 与 `END AUTO` 之间的内容，标记外面的一律不动。写入由脚本完成，你不要直接编辑 `kanban.md`。
 - **如实**：看板上每一条都来自扫描结果，附来源 `文件:行号`。扫描结果里没有的内容不要编造；脚本报的错误、`warnings`、`error`、`approximate` 写进「扫描提示」。

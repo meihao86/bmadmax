@@ -1,5 +1,6 @@
 [skill]
 bmod = "bmod-bmadx"
 source = "github:meihao86/bmadmax/skills/bmadx"
-# bmad setup 把这些脚本装到 _bmad/bmadx/scripts/：项目记忆「记住」用 memlog.py（BMad 7 起不再提供公共的 _bmad/scripts/memlog.py）
-scripts = ["scripts/memlog.py", "scripts/frontmatter.py"]
+# bmad setup 把这些脚本装到 _bmad/bmadx/scripts/：项目记忆「记住」用 memlog.py（BMad 7 起不再提供公共的 _bmad/scripts/memlog.py），
+# 线上记录用 ops.py
+scripts = ["scripts/memlog.py", "scripts/frontmatter.py", "scripts/ops.py"]

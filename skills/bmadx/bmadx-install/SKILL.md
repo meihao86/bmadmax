@@ -1,6 +1,6 @@
 ---
 name: bmadx-install
-description: 一键为当前项目装好 BMad：初始化 git、按 bmadx 核对过的固定版本（BMad v7.2.0）安装 core-tools 与 method 两组 skills，以及 bmadx-kanban 看板和 bmadx-release 发版两个技能，按客户端指定实现子代理的模型（Claude Code 用 sonnet、Codex 用 terra、Antigravity 用 hydrogen，其他客户端沿用当前会话的模型）和 medium 思考程度，让构建和评审按用户全局规则里的「测试编写」限定测试范围（没有时用缺省口径），写入中文术语与记录约定，最后执行 bmad setup。用户输入 /bmadx-install 或说「bmadx-install」「一键装 bmad」时使用。
+description: 一键为当前项目装好 BMad：初始化 git、按 bmadx 核对过的固定版本（BMad v7.2.0）安装 core-tools 与 method 两组 skills，以及 bmadx-kanban 看板和 bmadx-release 发版两个技能，按客户端指定实现子代理的模型（Claude Code 用 sonnet、Codex 用 terra、Antigravity 用 hydrogen，其他客户端沿用当前会话的模型）和 medium 思考程度，让构建和评审按用户全局规则里的「测试编写」限定测试范围（没有时用缺省口径），让 Sofia 和构建把线上的事改记进线上记录 OPS.md，写入中文术语、记录约定和推送、上线、回退规则，最后执行 bmad setup。用户输入 /bmadx-install 或说「bmadx-install」「一键装 bmad」时使用。
 disable-model-invocation: true
 ---
 
@@ -68,7 +68,7 @@ npx skills add meihao86/bmadmax/skills/bmadx/bmadx-release --agent claude-code c
 
 ## 4. 写入项目级自定义
 
-用 BMad 的项目级自定义覆盖默认值：字符串值整体替换默认值，普通数组追加在默认值后面，带 `id` 的表数组按 `id` 整项替换。项目根目录下没有 `_bmad/custom/` 时先创建，再写入下面 3 个文件。每个文件是 TOML，以 `[workflow]` 表开头，下面接 4.5 表里列出的键。
+用 BMad 的项目级自定义覆盖默认值：字符串值整体替换默认值，普通数组追加在默认值后面，带 `id` 的表数组按 `id` 整项替换。项目根目录下没有 `_bmad/custom/` 时先创建，再写入 4.6 表里的 4 个文件。每个文件是 TOML，以表里写明的表（`[workflow]` 或 `[agent]`）开头。
 
 ### 4.1 指定实现子代理的模型和思考程度
 
@@ -120,7 +120,7 @@ persistent_facts = [
 ```
 
 规则：
-- `persistent_facts` 是数组，BMad 把它追加在默认值后面，不会替换项目自己写的条目。写入时先读出已有的数组，只替换以 `[bmadx]` 开头的条目（没有就追加），其他条目原样保留、顺序不变。
+- `persistent_facts` 是数组，BMad 把它追加在默认值后面，不会替换项目自己写的条目。写入时先读出已有的数组，去掉所有以 `[bmadx]` 开头的条目，再在末尾加上本技能这次要写的那几条（`bmad-build`、`bmad-build-auto` 是 TESTS 和 4.5 的 OPS），其他条目原样保留、顺序不变。
 - 两个技能的 `customize.toml` 的 `[workflow]` 下没有 `persistent_facts` 时，不写这条，在汇报里说明。
 
 ### 4.4 评审也提合并和删除
@@ -140,13 +140,24 @@ BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项�
 
 某个技能没有这个 `id` 的审查时，不写这一项，在汇报里说明。
 
-### 4.5 三个文件的内容
+### 4.5 线上的事不建工单
 
-| 文件 | `[workflow]` 下写入 |
+只改线上运行时的值（后台设置、服务器上的环境变量、数据库里的配置行、功能开关），或者是服务器操作，不用改仓库里的任何文件：这是线上的事，不该建工单、写 plan。下面这条常驻规则（记为 OPS）让 Sofia 和构建在源头拦住它，改记线上记录。它写进 `bmad-build.toml`、`bmad-build-auto.toml` 的 `[workflow]` 和 `bmad-agent-po.toml` 的 **`[agent]`**（Sofia 是 agent 技能，她的 `persistent_facts` 在 `[agent]` 表下）的 `persistent_facts`：
+
+```text
+[bmadx] Live operations are not development work. A request that only changes live runtime state (an admin setting, an environment variable on a server, a configuration row in a database, a feature flag) or is a server operation (restart, scaling, renewal, certificate), and needs no change to any version-controlled product or project file, is a live operation: do not create a ticket or a plan for it, and do not edit CHANGELOG, memlog or documents for it. Record it with `uv run _bmad/bmadx/scripts/ops.py add --type <上线|回退|设置|服务器|待办|暂缓> ...` instead (an operation not yet carried out is a 待办), tell the user, and stop. Bookkeeping files such as OPS.md, CHANGELOG.md and kanban.md do not count as product files. When a request needs both, split it: record the live part with ops.py and create a ticket only for the repository change, citing the ops record id in it. Only judge this for new requests; it does not change how existing tickets are refined, accepted or synced. Never write the real value of a secret, password or token into any record.
+```
+
+规则同 4.3：先去掉以 `[bmadx]` 开头的条目，再加上这次要写的，其他条目保留；技能没有 `persistent_facts` 时不写，在汇报里说明。`bmad-agent-po.toml` 的 TOML 以 `[agent]` 表开头，不是 `[workflow]`。
+
+### 4.6 四个文件的内容
+
+| 文件 | 写入 |
 |---|---|
-| `_bmad/custom/bmad-build.toml` | HANDOFF + ON_COMPLETE + TESTS，以及 4.4 的两项审查 |
-| `_bmad/custom/bmad-build-auto.toml` | HANDOFF + TESTS，以及 4.4 的两项审查 |
-| `_bmad/custom/bmad-retrospective.toml` | 只写 ON_COMPLETE |
+| `_bmad/custom/bmad-build.toml` | `[workflow]`：HANDOFF + ON_COMPLETE + `persistent_facts`（TESTS、OPS），以及 4.4 的两项审查 |
+| `_bmad/custom/bmad-build-auto.toml` | `[workflow]`：HANDOFF + `persistent_facts`（TESTS、OPS），以及 4.4 的两项审查 |
+| `_bmad/custom/bmad-retrospective.toml` | `[workflow]`：只写 ON_COMPLETE |
+| `_bmad/custom/bmad-agent-po.toml` | `[agent]`：`persistent_facts`（OPS） |
 
 规则：
 - 目标文件已存在时先读，只增改上表列出的键，保留其他已有配置，不要整体覆盖。
@@ -180,10 +191,24 @@ BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项�
 - 要改代码时走 `bmad-build`（无人值守时走 `bmad-build-auto`），由它写 plan、记决定和暂缓；只有错别字、格式、忽略文件、配置清理这类小修小补可以直接改。用户说「直接改」时照做，并提醒这次改动不会有 plan，看板会把它列为流程外改动。
 - 「记暂缓：……」：追加到当前专项文件夹的 `deferred-work.md`，即 `{output_folder}/{active_initiative}/deferred-work.md`。两个值用 `uv run _bmad/scripts/resolve_config.py --project-root . --key core.output_folder --key core.active_initiative` 读取；输出里的 `{project-root}` 要换成项目根目录的实际路径；输出里没有 `core.active_initiative`，或它指的文件夹不存在时，改用 `{output_folder}/deferred-work.md` 并告诉用户。写在当天的 `## Deferred from: 手动记录 (YYYY-MM-DD)` 标题下（没有就在文件末尾新建），一条一个 `- ` 开头的条目；只追加，不改已有内容。
 - 「记待办：……」：交给 Sofia（bmad-agent-po），写成待办池 `backlog/` 里的一张工单。
-- 「记住：……」：写进项目记忆 `{output_folder}/.memlog.md`（`output_folder` 按「记暂缓」的方法读取），不要只写进你自己的私有记忆：这个文件各 agent 共用。文件不存在时先运行 `uv run _bmad/bmadx/scripts/memlog.py init --path <文件> --field topic=项目记忆`，然后运行 `uv run _bmad/bmadx/scripts/memlog.py append --path <文件> --type <类型> --by user --text "……"`（脚本由 bmadx 自带；BMad 7 起不再有 `_bmad/scripts/memlog.py`），类型用 `decision`、`constraint`、`preference`、`fact`、`question`、`assumption` 之一。只追加：推翻旧条目时追加一条新的并写明推翻哪条，不改旧条目。必须遵守的规则不记在这里，请用户用 `bmad-project-context` 写进 `AGENTS.md`。
+- 「记住：……」：线上的事实（哪一版在线上、线上设置的值、服务器情况）不进项目记忆，按下面「线上记录」记；其余写进项目记忆 `{output_folder}/.memlog.md`（`output_folder` 按「记暂缓」的方法读取），不要只写进你自己的私有记忆：这个文件各 agent 共用。文件不存在时先运行 `uv run _bmad/bmadx/scripts/memlog.py init --path <文件> --field topic=项目记忆`，然后运行 `uv run _bmad/bmadx/scripts/memlog.py append --path <文件> --type <类型> --by user --text "……"`（脚本由 bmadx 自带；BMad 7 起不再有 `_bmad/scripts/memlog.py`），类型用 `decision`、`constraint`、`preference`、`fact`、`question`、`assumption` 之一。只追加：推翻旧条目时追加一条新的并写明推翻哪条，不改旧条目。必须遵守的规则不记在这里，请用户用 `bmad-project-context` 写进 `AGENTS.md`。
 - AI 替用户做的选择也记进项目记忆：用户说「跳过」「你来定」，或无人值守运行时你替用户选了会影响结果的方案，用 `--type decision --by ai`，正文写选了什么、还考虑过哪些选项、为什么这样选。用户明确跳过、你也没有替他定的问题，用 `--type question --by ai` 记下问题和可选项。只记用户会在结果里注意到的选择，纯实现细节照常写在 plan 的 `## Implementation Notes`。
 - 用户问「之前记过什么」，或需要了解项目背景时，先读项目记忆。
 - 「看待办 / 看板」：运行 bmadx-kanban。
+- 线上记录：线上的事记在项目根目录的 `OPS.md`，用 `uv run _bmad/bmadx/scripts/ops.py`，不要手改这个文件。
+  - 「线上：……」「记线上：……」，或你做完、看到了一次上线、回退、线上设置改动、服务器操作：运行 `ops.py add --type <上线|回退|设置|服务器> --env <环境> --object <对象> --content <版本号 / 改前 → 改后 / 做了什么> --reason <原因> --approved <谁批准> --rollback <怎么回退> --result <成功|失败>`。原因必填；缺的字段问用户，不要编。
+  - 还没做的线上的事用 `--type 待办 --content … --reason … --due <到期时间>`，决定先不做的用 `--type 暂缓 --due <什么情况下重新考虑>`；做完或放弃时用 `--type 完成 --ref <编号> --result …` 或 `--type 放弃 --ref <编号> --reason …` 关掉。
+  - `add` 只把记录放进队列（`.git/bmadx/ops-pending/`），不改工作区。在发布分支（main）上、工作区干净、并且用户确认没有会话在构建时，运行 `ops.py flush` 把队列提交进 `OPS.md`（只提交这一个文件，不推送）。条件不满足时告诉用户记录已经留在队列里，稍后再提交。
+  - 改线上设置不是开发任务：不建工单、不写 plan，也不改 CHANGELOG、memlog 和文档。只有「默认值也该改进代码」时，才另外建一张工单改仓库，工单里写明线上记录的编号。
+  - 文档里不抄线上设置的值和线上版本号，要写就写「见 OPS.md」。
+  - 不写密钥、密码、令牌的真实值，只写「已轮换」「改成环境变量 XXX」这类说法。
+- 「把工单 X 转成线上记录」：先向用户确认转换，以及工单之后标为 dropped。改动还没执行的记成 `待办`；已经执行的，请用户给出改前改后、批准人和结果，记成对应类型的事件，没有证据不要记成事件。都带上 `--source <工单编号>`（同一张工单记过就沿用那一条，不会重复）。然后请 Sofia 把工单标为 dropped，Notes 写 `Dropped: 转为线上记录 <编号>`。
+- 推送、发版、上线、回退都由用户触发，步骤由脚本执行：
+  - 推送和对外发版（如 GitHub Release）：先列出要推的提交和标签，用户确认后再执行；推送后核对远端的标签指向预期的提交。
+  - 上线：只用本项目 AGENTS.md 里写的上线命令或脚本，不现敲命令。docker 部署用版本号做镜像标签（不用 latest），上线前记下当前镜像；脚本部署每个版本一个目录、用符号链接切换。上线前确认标签已推送；上线后检查关键功能和日志，然后用 `ops.py add --type 上线` 记一条，结果写成功或失败。
+  - 回退：只用 AGENTS.md 里预先写好的回退命令；改了数据库结构的版本，上线前必须先备份。回退后记一条 `--type 回退`。
+  - 本项目 AGENTS.md 还没写上线或回退命令时，先提醒用户补上，不要自己猜。
+- 「定版」：请用户输入 `/bmadx-release`（定版必须用户亲自触发）。
 - 本项目的 BMad 固定为 v7.2.0（提交 `c978bf8`），由 bmadx 核对过。`bmad setup` 或 `bmad` 提示有新版本时不要升级：等 bmadx 发布核对过新版本的版本后，重跑 `/bmadx-install` 升级。
 - 对话和文档正文用中文，但写进 BMad 文件的字段名、状态值和行前缀（如 `status: built`、`refined: false`、`Open question:`、`Decision:`）保持英文原文：BMad 和看板的脚本按英文解析。
 <!-- /bmadx:glossary -->
@@ -194,12 +219,12 @@ BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项�
 前 5 步全部完成后，用 Skill 工具调用 `bmad`，参数为「setup」（首次安装和重装都用这个参数），并严格按其 `references/setup.md` 的流程走：先 `--status` 检查，再按需 Fix（配置问题逐条询问用户、写入 `_bmad`）。
 
 规则：
-- `_bmad/` 下除了第 4 步的三个覆盖文件（由本技能负责），其他内容都只由 bmad setup 写，不要用别的方式写。
-- setup 只会补充 `_bmad/scripts` 与配置，不会改动第 4 步写的 `_bmad/custom/*.toml`；完成后确认这三个文件仍在且内容未变。
+- `_bmad/` 下除了第 4 步的四个覆盖文件（由本技能负责），其他内容都只由 bmad setup 写，不要用别的方式写。
+- setup 只会补充 `_bmad/scripts` 与配置，不会改动第 4 步写的 `_bmad/custom/*.toml`；完成后确认这四个文件仍在且内容未变。
 - setup 里的删除、迁移类操作仍须先问用户。
 - setup 会问 bmadx 的「版本方案」（`version_scheme`）：项目按语义化版本（如 v1.2.3）定版答 `semver`，按日期（如 v26.12.05，同一天第二版 v26.12.05.1）定版答 `date`。仓库里已有版本标签时，看标签推荐对应的方案。只接受这两个值。
 - setup 提示 BMad 有新版本时不要更新：BMad 固定在第 2 步的版本。
-- 完成后按第 2 步的方法重新读 core-tools 和 method 的版本，汇报和版本提醒以这次读到的为准；并确认 `_bmad/bmadx/scripts/memlog.py` 已装上（「记住」要用它）。
+- 完成后按第 2 步的方法重新读 core-tools 和 method 的版本，汇报和版本提醒以这次读到的为准；并确认 `_bmad/bmadx/scripts/memlog.py`（「记住」要用）和 `ops.py`（线上记录要用）已装上。
 
 ## 7. 建立项目规则（可选）
 
@@ -220,9 +245,9 @@ bmad setup 完成后，按项目情况决定是否运行 `bmad-project-context`�
 - git：新建还是已存在
 - 两组 BMad skills 各装了几个（或已是最新）
 - core-tools、method 各自的版本号（第 6 步之后读到的）；任一个读不到或不是 7.2.0，都附上第 2 步的提醒；用户不同意升级或无人值守而跳过第 2 步时说明
-- `version_scheme` 的值，`_bmad/bmadx/scripts/memlog.py` 是否装上
+- `version_scheme` 的值，`_bmad/bmadx/scripts/` 下的 `memlog.py`、`ops.py` 是否装上
 - bmadx 模块（`bmod-bmadx`、bmadx-kanban、bmadx-release）是否装上
-- 三个覆盖文件：各自新建、更新还是因冲突未改；测试范围（TESTS）和两项审查是否写入
+- 四个覆盖文件：各自新建、更新还是因冲突未改；测试范围（TESTS）、两项审查和线上规则（OPS）是否写入
 - `AGENTS.md` 术语区块：新建、追加、替换，还是因标记不成对未改
 - `CLAUDE.md`：是否新增了 `@AGENTS.md` 引用、是否删除了旧区块
 - bmad setup 结果：是否 current
@@ -231,5 +256,5 @@ bmad setup 完成后，按项目情况决定是否运行 `bmad-project-context`�
 提醒用户：
 - `bmad-build` 的 oneshot 路线（小改动）不派实现子代理，不受 4.1 的模型设置影响；它的模板在完成钩子前写着「停下等用户」，AI 可能不会自动刷新看板，oneshot 之后看板没变时手动运行 `/bmadx-kanban`。
 - `bmad-build` 和 `bmad-retrospective` 跑完会自动刷新看板；Sofia 把工单标为 done 后，或跑完 code review、批量跑完 `bmad-build-auto` 后，如需更新看板，手动运行 `/bmadx-kanban`。
-- 看板「六、待发布」是下个版本 changelog 的草稿；要发版时运行 `/bmadx-release`。
+- 看板「六、待发布」是下个版本 changelog 的草稿；要定版时运行 `/bmadx-release`（日期方案按天补齐还没定版的日子）。看板「七、线上」来自 `OPS.md`。
 - 没有做 `git commit`。
