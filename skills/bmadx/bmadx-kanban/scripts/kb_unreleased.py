@@ -17,6 +17,7 @@ from kb_common import (
     skipped,
     split_frontmatter,
 )
+from kb_days import day_groups, on_first_parent
 from kb_versions import (
     CATEGORIES,
     PLAN_CATEGORY,
@@ -111,6 +112,24 @@ def accept_state(root: Path, ref: str, last_tag: str, plan: str, in_out: Callabl
     except GitTimeout:
         pass
     return "unknown"
+
+
+def undated_days(root: Path, ref: str, last_tag: str, scheme: str, in_out: Callable[[str], bool],
+                 warnings: list[str]) -> list[str]:
+    """日期方案下还没定版的日子，和定版的 release-plan 用同一套分天算法（kb_days.py）。"""
+    if scheme != "date":
+        return []
+    if not last_tag:
+        warnings.append("还没有任何日期标签：第一次定版时要指定从哪天算起，看板不统计未定版的天数")
+        return []
+    base = (git(root, "rev-parse", "-q", "--verify", f"refs/tags/{last_tag}^{{commit}}") or "").strip()
+    if not base or not on_first_parent(root, ref, base):
+        warnings.append(f"上一个日期标签 {last_tag} 不在发布分支的主线上：未定版的天数没法算，定版时要人工指定起点")
+        return []
+    grouped = day_groups(root, ref, base, "", in_out)
+    if grouped["error"]:
+        warnings.append(grouped["error"])
+    return [d["date"] for d in grouped["days"]]
 
 
 def run_ok(root: Path, *args: str) -> bool:
@@ -213,7 +232,6 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: d
     breaking: list[dict] = []
     impl: dict[str, list] = {}
     plain = []
-    days: set[str] = set()  # 有对外改动的日子（按提交时间的本地日期）
     for c in commits:
         if c["sha"] in hidden or not applied[c["sha"]]:
             continue
@@ -223,7 +241,6 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: d
             continue
         if info["type"] == "chore" and info["scope"] == "release":
             continue
-        days.add(c["date"])
         plans = sorted({now(x) for x in c["files"] if in_out(x) and is_plan(Path(x))})
         live = [p for p in plans if ((root / p).is_file() if on_release else p in tracked)]
         if live:  # 实现提交：代码和 plan 一起提交（bmad-build 的做法）
@@ -330,13 +347,14 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: d
             merge_changes.append({"sha": mshort, "subject": msubj.strip(), "files": files[:5],
                                   "file_count": len(files)})
 
+    undated = undated_days(root, ref, last_tag, cls["scheme"], in_out, warnings) if has_head else []
     base, base_file = ("", "") if last_tag or cls["scheme"] == "date" else project_version(root)
     bump, version = suggest_bump(last_tag, entries, breaking, base)
     if cls["scheme"] == "date" and version:  # 日期方案：版本号就是定版那天的日期
         bump, version = "date", next_date_version(last_tag)
     return {"last_tag": last_tag, "range": rng if has_head else "", "first_release": not last_tag,
             "version_scheme": cls["scheme"], "ignored_tags": cls["bad_dates"],
-            "undated_days": sorted(days) if cls["scheme"] == "date" else [],
+            "undated_days": undated,
             "release_branch": ref_name, "release_commit": ref, "current_branch": branch,
             "on_release_branch": on_release,
             "base_version": base, "base_version_file": base_file, "entries": entries, "breaking": breaking,

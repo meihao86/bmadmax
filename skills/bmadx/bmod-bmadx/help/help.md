@@ -9,7 +9,7 @@ bmadx 给 BMad Method 加上看板和发版。技能正文是简体中文。
 
 看板认 BMad 6.13 和 7.2 的产出（7.2 的 program、独立 epic、架构和 UX 文档）。项目记忆「记住」用 bmadx 自带的 `_bmad/bmadx/scripts/memlog.py`。
 
-`bmadx-install` 还给 `bmad-build`、`bmad-build-auto` 加了测试范围规则：按用户全局规则的「测试编写」一节（没有时用缺省口径）决定哪些情况配测试，评审也会提合并和删除测试。
+`bmadx-install` 还给 `bmad-build`、`bmad-build-auto` 加了测试范围规则：按用户全局规则的「测试编写」一节（没有时用缺省口径）决定哪些情况进 plan 的情况表、配测试，评审也会提合并和删除测试。
 
 `bmad-build` 和 `bmad-retrospective` 完成后自动刷新看板，靠的是全局技能 `bmadx-install` 写的 `_bmad/custom/` 覆盖；没装过时建议用户在项目里运行 `/bmadx-install`。
 

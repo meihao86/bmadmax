@@ -347,8 +347,8 @@ def cmd_release(args) -> None:
             out = release_plan(root, cfg["output_folder"], cfg["version_scheme"], args.since or "")
         else:
             raw = sys.stdin.read() if args.plan == "-" else Path(args.plan).read_text(encoding="utf-8-sig")
-            out = release_apply(root, cfg["version_scheme"], json.loads(raw))
-    except (ReleaseError, json.JSONDecodeError, KeyError) as e:
+            out = release_apply(root, cfg["output_folder"], cfg["version_scheme"], json.loads(raw))
+    except (ReleaseError, json.JSONDecodeError, KeyError, OSError) as e:
         code = e.code if isinstance(e, ReleaseError) else 1
         print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
         sys.exit(code)
