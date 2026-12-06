@@ -43,14 +43,14 @@ npx skills add meihao86/bmadmax/skills/bmadx/bmadx-install --list
 - 按客户端指定实现子代理的模型和 medium 思考程度：Claude Code 用 sonnet，Codex 用 terra，Antigravity 用 hydrogen，其他客户端沿用当前会话的模型；指定的模型不可用时也沿用当前会话的模型
 - 让 `bmad-build` 与 `bmad-retrospective` 完成后自动刷新看板
 - 线上和开发分开：线上的事（上线、回退、线上设置、服务器操作、线上待办）记在项目根目录的 `OPS.md`，用 bmadx 自带的 `ops.py` 追加，改线上设置不建工单；推送、发版、上线、回退都要你确认，上线和回退只用项目里写好的命令
-- 限定测试范围：构建时 plan 里的情况表只有「出错会造成实际损失」的行才配测试，评审除了提加测试也提合并和删除；你的全局规则里有「测试编写」一节时按它（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md` 等），没有时用 bmadx 的缺省口径
+- 限定测试范围：构建时 plan 里的情况表只放「出错会造成实际损失」、要配测试的情况，其余写进边界或验收标准，评审除了提加测试也提合并和删除；你的全局规则里有「测试编写」一节时按它（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md` 等），没有时用 bmadx 的缺省口径
 - 在 `AGENTS.md` 写入中文术语与记录约定（`CLAUDE.md` 通过 `@AGENTS.md` 引用）
 - 执行 `bmad setup`：它会问项目的版本方案（语义化版本 `semver`，或按日期 `date`，如 v26.12.05）；项目里还有改名前的 `bmad-max-kanban`、`bmad-max-release` 时，它会问你要不要删
 - 已有代码的项目，问你要不要运行 `bmad-project-context` 建立项目规则（空项目跳过）
 
 `bmadx-kanban` 只读，不改任何工单。`kanban.md` 永远是全项目的看板；说「看某个专项的看板」时，结果只在对话里显示，不写进文件。看板「资料索引」会列出项目记忆；用 Claude Code 时，也列出它在本机的自动记忆（`~/.claude/projects/…/memory/`）。其他 agent 的私有记忆没法按项目读取，所以不列，项目相关的事请说「记住：……」写进项目记忆。项目记忆在产出目录里：项目的 `.gitignore` 忽略了产出目录时，它也不进 git，只在本机共用。`kanban.md` 里「我的备注」下面是你的手写区，每次刷新都原样保留。`kanban.md` 会被写进本地的 `.git/info/exclude`（不改受版本管理的 `.gitignore`），所以手写内容不受 git 版本管理，重要的内容请另外保存。
 
-发版分两部分：看板「六、待发布」列出发布分支（main）上次发版（上一个版本 tag，语义化版本和日期版本都认）以来可发布的改动，停在别的分支时也按 main 算，这份清单就是下个版本 changelog 的草稿；要发版时运行 `/bmadx-release`，确认后才写入 `CHANGELOG.md`、改版本号、提交并打 tag；按日期定版的项目会按天补齐还没定版的日子（`v26.12.05`，同一天第二版 `v26.12.05.1`）。平时不改 `CHANGELOG.md`，这样工作区不会留下未提交的改动，也就不会挡住下一次 `bmad-build`（它要求工作区干净才开始）。
+发版分两部分：看板「六、待发布」列出发布分支（main）上次发版（上一个版本 tag，语义化版本和日期版本都认）以来可发布的改动，停在别的分支时也按 main 算，这份清单就是下个版本 changelog 的草稿；要发版时运行 `/bmadx-release`，确认后才写入：语义化版本的项目写 `CHANGELOG.md`、改版本号文件、提交并打一个 tag；按日期定版的项目按天补齐还没定版的日子（`v26.12.05`，同一天第二版 `v26.12.05.1`），可能一次打多个 tag，只提交 `CHANGELOG.md`，不改版本号文件。平时不改 `CHANGELOG.md`，这样工作区不会留下未提交的改动，也就不会挡住下一次 `bmad-build`（它要求工作区干净才开始）。
 
 ## 中文术语与记录约定
 
@@ -65,6 +65,6 @@ npx skills add meihao86/bmadmax/skills/bmadx/bmadx-install --list
 | 跳过 / 你来定 | AI 替你做的选择（含无人值守时），连同考虑过的选项和理由，记进项目记忆；看板「资料索引」单列「AI 代做的决定」 |
 | 记住：…… | 追加到项目记忆 `_bmad-output/.memlog.md`（BMad 的只追加日志格式），Claude Code、Codex、OpenCode、Antigravity 都能读写；线上的事实改记线上记录 |
 | 看待办 / 看板 | 运行 `bmadx-kanban`，暂缓、待办和项目记忆都会出现在 `kanban.md` 里 |
-| 线上：…… / 记线上：…… | 用 `ops.py` 追加一条线上记录（上线、回退、设置、服务器、线上待办或暂缓），原因必填；先进队列，在 main 上、工作区干净时提交进 `OPS.md` |
+| 线上：…… / 记线上：…… | 用 `ops.py` 追加一条线上记录（上线、回退、设置、服务器、观察、线上待办或暂缓），原因必填；先进队列，在 main 上、工作区干净、你确认没有会话在构建时提交进 `OPS.md` |
 | 把工单 X 转成线上记录 | 确认后把这张「其实是线上的事」的工单改记成线上记录，再请 Sofia 标为 dropped |
 | 定版 | 提醒你输入 `/bmadx-release` |

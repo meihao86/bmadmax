@@ -12,7 +12,9 @@
 
 项目根目录取 --project-root，否则从当前目录向上找第一个含 _bmad/ 的文件夹；git 链接工作树里没有
 _bmad/ 时，根目录是工作树自己，_bmad/ 用主检出目录的。
-退出码：0 成功；1 出错（错误信息在 stderr）；2 kanban.md 的 AUTO 标记不成对，未做任何改动。
+退出码（scan / write）：0 成功；1 出错（错误信息在 stderr）；2 kanban.md 的 AUTO 标记不成对；3 kanban.md 已被 git 跟踪；
+4 扫描之后项目有了变化（快照不符）；5 git 不忽略 kanban.md。2 到 5 都没有做任何改动。
+release-plan / release-apply 的结果是 JSON：出错时 ok 为 false，退出码 1 是参数或设置不对，2 是现在不安全或中途失败。
 """
 
 from __future__ import annotations

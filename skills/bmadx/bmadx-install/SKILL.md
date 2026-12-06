@@ -44,7 +44,7 @@ npx skills add https://github.com/bmad-code-org/BMAD-METHOD/tree/c978bf8542c3f13
 
 成功的判断：输出含 `Installed N skills`，或输出表明这些 skills 已安装、已是最新（重装时常见）。拿不准时，看 `.claude/skills/` 下是否已有对应技能（core-tools 有 `bmad`，method 有 `bmad-agent-po`）。
 
-装完重新读两个 `bmod.toml` 的版本，都应是 `7.2.0`。不是时不要停，继续往下装，在汇报里提醒：「BMad 版本是 X，bmadx 0.2.0 核对过的是 7.2.0；看板解析、完成钩子可能不准，发现问题请反馈」。
+装完重新读两个 `bmod.toml` 的版本，都应是 `7.2.0`。不是时不要停，继续往下装，在汇报里提醒：「BMad 版本是 X，bmadx 核对过的是 7.2.0；看板解析、完成钩子可能不准，发现问题请反馈」。
 
 ## 3. 安装 bmadx 模块
 
@@ -99,7 +99,7 @@ The user chose these settings explicitly; do not substitute other models. If the
 
 模型名是用户指定的（Claude Code 的 `sonnet`、Codex 的 `terra`、Antigravity 的 `hydrogen`），不要改成别的；某个客户端里这个模型不可用时，子代理按 HANDOFF 里的回退规则沿用当前会话的模型，并在汇报里说明。
 
-HANDOFF 的引用段（`>` 开头的各行）照抄自 BMad 7.2.0 `bmad-build/customize.toml` 里 `implementation_handoff` 的默认值。BMad 的定制是整段替换，引用段过时就会丢掉上游新加的要求，所以写入前分别读项目里装好的 `bmad-build/customize.toml` 和 `bmad-build-auto/customize.toml`：哪个的默认值和上面的引用段不一样，就用它自己的默认值（`Give it this prompt:` 之后的全部内容）替换引用段，生成写给它的 HANDOFF，前面关于模型和思考程度的几句保持不变，并在汇报里说明。
+HANDOFF 的引用段（`>` 开头的各行）照抄自 BMad 7.2.0 `bmad-build/customize.toml` 里 `implementation_handoff` 的默认值。BMad 的定制是整段替换，引用段过时就会丢掉上游新加的要求，所以写入前分别读项目里装好的 `bmad-build/customize.toml` 和 `bmad-build-auto/customize.toml`：哪个的默认值和上面的引用段不一样，就用它自己的默认值替换引用段：上游默认值写的是 `… with this prompt:`，取这句之后的全部内容（`>` 开头的引用段），生成写给它的 HANDOFF，前面关于模型和思考程度的几句保持不变，并在汇报里说明。
 
 ### 4.2 完成后自动刷新看板
 
@@ -130,7 +130,7 @@ persistent_facts = [
 - `thorough_lenses` 里 `id = "verification-gap"` 的审查：只在 thorough 评审时运行。
 
 ```text
-Test scope (bmadx): if the global instructions you have loaded contain a section on writing tests (titled 测试编写), judge tests against it; otherwise use these defaults: tests belong only on behavior whose failure causes real damage (security and permissions, data writes and deletes, money and quotas, content sent outward, database migrations); each behavior is tested once, at the lowest layer that can see it; and tests of removed or replaced code are deleted in the same change. Besides missing tests, also report tests this change should merge or delete: tests that duplicate another test of the same behavior, tests at a higher layer than needed, tests outside that scope that this change added, and tests that still exercise code this change deleted or replaced. For each one, name the test and say whether to merge it (and into which test) or delete it.
+Test scope (bmadx): if the global instructions you have loaded contain a section on writing tests (titled 测试编写), judge tests against it; otherwise use these defaults: tests belong only on behavior whose failure causes real damage (security and permissions, data writes and deletes, money and quotas, content sent outward, database migrations); each behavior is tested once, at the lowest layer that can see it; and tests of removed or replaced code are deleted in the same change. Besides missing tests, also report tests this change should merge or delete: tests that duplicate another test of the same behavior, tests at a higher layer than needed, tests outside that scope that this change added, and tests that still exercise code this change deleted or replaced. Only report tests this change added or touched, or tests of code this change deleted or replaced. Use the same output format and evidence rules as your other findings (for a verification-gap review, the stale-verification or broken-verification shape when it fits). For each one, name the test and say whether to merge it (and into which test) or delete it.
 ```
 
 BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项：
@@ -189,15 +189,16 @@ BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项�
 
 - 术语：initiative = 专项，retrospective = 复盘，deferred = 暂缓，backlog = 待办池。
 - 要改代码时走 `bmad-build`（无人值守时走 `bmad-build-auto`），由它写 plan、记决定和暂缓；只有错别字、格式、忽略文件、配置清理这类小修小补可以直接改。用户说「直接改」时照做，并提醒这次改动不会有 plan，看板会把它列为流程外改动。
-- 「记暂缓：……」：追加到当前专项文件夹的 `deferred-work.md`，即 `{output_folder}/{active_initiative}/deferred-work.md`。两个值用 `uv run _bmad/scripts/resolve_config.py --project-root . --key core.output_folder --key core.active_initiative` 读取；输出里的 `{project-root}` 要换成项目根目录的实际路径；输出里没有 `core.active_initiative`，或它指的文件夹不存在时，改用 `{output_folder}/deferred-work.md` 并告诉用户。写在当天的 `## Deferred from: 手动记录 (YYYY-MM-DD)` 标题下（没有就在文件末尾新建），一条一个 `- ` 开头的条目；只追加，不改已有内容。
-- 「记待办：……」：交给 Sofia（bmad-agent-po），写成待办池 `backlog/` 里的一张工单。
-- 「记住：……」：线上的事实（哪一版在线上、线上设置的值、服务器情况）不进项目记忆，按下面「线上记录」记；其余写进项目记忆 `{output_folder}/.memlog.md`（`output_folder` 按「记暂缓」的方法读取），不要只写进你自己的私有记忆：这个文件各 agent 共用。文件不存在时先运行 `uv run _bmad/bmadx/scripts/memlog.py init --path <文件> --field topic=项目记忆`，然后运行 `uv run _bmad/bmadx/scripts/memlog.py append --path <文件> --type <类型> --by user --text "……"`（脚本由 bmadx 自带；BMad 7 起不再有 `_bmad/scripts/memlog.py`），类型用 `decision`、`constraint`、`preference`、`fact`、`question`、`assumption` 之一。只追加：推翻旧条目时追加一条新的并写明推翻哪条，不改旧条目。必须遵守的规则不记在这里，请用户用 `bmad-project-context` 写进 `AGENTS.md`。
+- 「记暂缓：……」：先看是开发还是线上的事。线上的事（不用改仓库里任何文件）按下面「线上记录」用 `--type 暂缓` 记；开发的事追加到当前专项文件夹的 `deferred-work.md`，即 `{output_folder}/{active_initiative}/deferred-work.md`。两个值用 `uv run _bmad/scripts/resolve_config.py --project-root . --key core.output_folder --key core.active_initiative` 读取；输出里的 `{project-root}` 要换成项目根目录的实际路径；输出里没有 `core.active_initiative`，或它指的文件夹不存在时，改用 `{output_folder}/deferred-work.md` 并告诉用户。写在当天的 `## Deferred from: 手动记录 (YYYY-MM-DD)` 标题下（没有就在文件末尾新建），一条一个 `- ` 开头的条目；只追加，不改已有内容。
+- 「记待办：……」：先看是开发还是线上的事。线上的事按下面「线上记录」用 `--type 待办` 记；开发的事交给 Sofia（bmad-agent-po），写成待办池 `backlog/` 里的一张工单。
+- 「记住：……」：线上的事实（哪一版在线上、线上设置的值、服务器情况）不进项目记忆，按下面「线上记录」记（只是看到的情况用 `--type 观察`，不要写成改动）；其余写进项目记忆 `{output_folder}/.memlog.md`（`output_folder` 按「记暂缓」的方法读取），不要只写进你自己的私有记忆：这个文件各 agent 共用。文件不存在时先运行 `uv run _bmad/bmadx/scripts/memlog.py init --path <文件> --field topic=项目记忆`，然后运行 `uv run _bmad/bmadx/scripts/memlog.py append --path <文件> --type <类型> --by user --text "……"`（脚本由 bmadx 自带；BMad 7 起不再有 `_bmad/scripts/memlog.py`），类型用 `decision`、`constraint`、`preference`、`fact`、`question`、`assumption` 之一。只追加：推翻旧条目时追加一条新的并写明推翻哪条，不改旧条目。必须遵守的规则不记在这里，请用户用 `bmad-project-context` 写进 `AGENTS.md`。
 - AI 替用户做的选择也记进项目记忆：用户说「跳过」「你来定」，或无人值守运行时你替用户选了会影响结果的方案，用 `--type decision --by ai`，正文写选了什么、还考虑过哪些选项、为什么这样选。用户明确跳过、你也没有替他定的问题，用 `--type question --by ai` 记下问题和可选项。只记用户会在结果里注意到的选择，纯实现细节照常写在 plan 的 `## Implementation Notes`。
 - 用户问「之前记过什么」，或需要了解项目背景时，先读项目记忆。
 - 「看待办 / 看板」：运行 bmadx-kanban。
 - 线上记录：线上的事记在项目根目录的 `OPS.md`，用 `uv run _bmad/bmadx/scripts/ops.py`，不要手改这个文件。
   - 「线上：……」「记线上：……」，或你做完、看到了一次上线、回退、线上设置改动、服务器操作：运行 `ops.py add --type <上线|回退|设置|服务器> --env <环境> --object <对象> --content <版本号 / 改前 → 改后 / 做了什么> --reason <原因> --approved <谁批准> --rollback <怎么回退> --result <成功|失败>`。原因必填；缺的字段问用户，不要编。
-  - 还没做的线上的事用 `--type 待办 --content … --reason … --due <到期时间>`，决定先不做的用 `--type 暂缓 --due <什么情况下重新考虑>`；做完或放弃时用 `--type 完成 --ref <编号> --result …` 或 `--type 放弃 --ref <编号> --reason …` 关掉。
+  - 只是看到的线上情况（比如「prod 延迟升高」），没有改动：用 `--type 观察 --env … --content … --reason <在哪看到的>`，不要编批准人和结果。
+  - 还没做的线上的事用 `--type 待办 --content … --reason … --due <到期时间，定不了写「未定」>`，决定先不做的用 `--type 暂缓 --due <什么情况下重新考虑>`；做完或放弃时用 `--type 完成 --ref <编号> --result …` 或 `--type 放弃 --ref <编号> --reason …` 关掉。
   - `add` 只把记录放进队列（`.git/bmadx/ops-pending/`），不改工作区。在发布分支（main）上、工作区干净、并且用户确认没有会话在构建时，运行 `ops.py flush` 把队列提交进 `OPS.md`（只提交这一个文件，不推送）。条件不满足时告诉用户记录已经留在队列里，稍后再提交。
   - 改线上设置不是开发任务：不建工单、不写 plan，也不改 CHANGELOG、memlog 和文档。只有「默认值也该改进代码」时，才另外建一张工单改仓库，工单里写明线上记录的编号。
   - 文档里不抄线上设置的值和线上版本号，要写就写「见 OPS.md」。
@@ -223,8 +224,9 @@ BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项�
 - setup 只会补充 `_bmad/scripts` 与配置，不会改动第 4 步写的 `_bmad/custom/*.toml`；完成后确认这四个文件仍在且内容未变。
 - setup 里的删除、迁移类操作仍须先问用户。
 - setup 会问 bmadx 的「版本方案」（`version_scheme`）：项目按语义化版本（如 v1.2.3）定版答 `semver`，按日期（如 v26.12.05，同一天第二版 v26.12.05.1）定版答 `date`。仓库里已有版本标签时，看标签推荐对应的方案。只接受这两个值。
-- setup 提示 BMad 有新版本时不要更新：BMad 固定在第 2 步的版本。
+- setup 提示 BMad 有新版本时不要更新：BMad 固定在第 2 步的版本。setup 的修复步骤里如果有更新技能（`npx skills update`）这一项，跳过它，只做配置和脚本的修复；其余修复照常做。
 - 完成后按第 2 步的方法重新读 core-tools 和 method 的版本，汇报和版本提醒以这次读到的为准；并确认 `_bmad/bmadx/scripts/memlog.py`（「记住」要用）和 `ops.py`（线上记录要用）已装上。
+- 两处技能目录（`.claude/skills`、`.agents/skills`）里 core-tools、method 的版本都是 7.2.0 时，术语区块里「本项目的 BMad 固定为 v7.2.0」那一条保持不变；任何一处不是时，把这一条改成「本项目的 BMad 是 <实际版本>，不是 bmadx 核对过的 7.2.0；看板和完成钩子可能不准，升级前重跑 `/bmadx-install`」，并在汇报里说明。
 
 ## 7. 建立项目规则（可选）
 

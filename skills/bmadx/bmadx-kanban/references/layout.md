@@ -171,8 +171,8 @@
 | 【评审】 | `plan_reviews` |
 | 【plan】 | `plan_open_questions`、`plan_deferred` |
 | 【评审未定】 | `plan_unsettled` |
-| 【PRD】 | `prd` 里 `template` 为 prd、prd-light 的 |
-| 【规划】 | `prd` 里其余的规划文档（srs、agent-spec、charter） |
+| 【PRD】 | `prd` 里 `template` 为 prd、prd-program、prd-epic、prd-light 的 |
+| 【规划】 | `prd` 里其余的规划文档（brd、srs、agent-spec、charter） |
 | 【研究】 | `research` 的 `open_questions` |
 | 【UX】 | `ux` 的 `open_questions` |
 | 【安全评审】 | `security_reviews`（Risk decisions、Remediation plan、Open questions） |
@@ -203,13 +203,13 @@
 
 ## 线上的写法
 
-线上内容来自扫描结果的 `ops`（OPS.md 和待提交队列）。线上的事不按专项分小节，统一放在各部分最后的「线上」小节，来源标签用【线上】，链接到 `OPS.md` 的行号（还在队列里、没提交的记录写「待提交」，没有行号）。
+线上内容来自扫描结果的 `ops`（OPS.md 和待提交队列）。线上的事不按专项分小节，统一放在各部分最后的「线上」小节，来源标签用【线上】，链接到 `OPS.md` 的行号（条目的 `line`）。`queued` 为 true 的还在队列里，写「待提交」；`line` 为 null 而不在队列里的，是别的工作树已经提交到发布分支、当前工作区还没有的记录，写「已提交到发布分支」。
 
 - 概览表下面一行写：线上待办条数（其中过期几条）、线上暂缓条数、待提交记录条数（`pending`）、还有几天没定版（`undated_days` 的天数，日期方案才写）。都是 0 时省略这一行。
 - 第一部分「线上待办」：`ops.open`，过期的（`overdue`）排前面并标出来，写到期时间。
 - 第二部分：
-  - 「线上改动（最近）」：`ops.recent` 最多 5 条，写时间、环境、类型、对象、改前改后或内容、原因和批准人；结果是失败的写出来。
-  - 「频繁改动的设置」：`ops.frequent_settings`，列出每次的改动和原因，提示考虑固化进代码。
+  - 「线上改动（最近）」：`ops.recent` 最多 5 条（脚本给 10 条，排版只取 5 条），写时间、环境、类型、对象、改前改后或内容、原因和批准人；结果是失败的写出来；类型为「观察」的是看到的线上情况，不是改动。
+  - 「频繁改动的设置」：`ops.frequent_settings`（只算结果为成功的改动），列出每次的改动和原因，提示考虑固化进代码。
   - 「疑似线上事务」：`ops.suspect_tickets`，只做提示，附上转换的说法。
 - 第三部分「线上暂缓」：`ops.deferred`，写原因和重新考虑的条件。
 - 第七部分「线上」：
@@ -217,13 +217,13 @@
   - 「定版」：`ops.undated_days` 不为空时写天数和日期，提示运行 `/bmadx-release`。
   - 「上线与回退命令」：`ops.commands_in_agents` 里 `deploy` 或 `rollback` 为 false 时提醒补上；都为 true 时省略这一小节。
   - 待提交记录（`pending` 大于 0）：提醒在发布分支、工作区干净时运行 `ops.py flush`。
-- `ops.file` 为 null 且没有待提交记录：第七部分只写一句「还没有线上记录（OPS.md）」，其余线上小节省略。
+- `ops.file` 为 null 且没有待提交记录：省略「各环境当前版本」「线上待办」「线上改动」「频繁改动的设置」「线上暂缓」，第七部分写一句「还没有线上记录（OPS.md）」；「定版」「上线与回退命令」「疑似线上事务」有内容时照常写。
 - `ops` 带 `skipped`（单专项扫描）：线上内容都不写。`ops.error`、`ops.warnings` 写进扫描提示。
 - 线上内容不计入概览表的数字，不算待发布。
 
 ## 待发布的写法
 
-- 第一行写上次发版的 tag（没有就写「尚未发版」）、建议版本号和升级原因，以及「发版运行 `/bmadx-release`」。`version_scheme` 为 `date` 时，建议版本号就是今天的日期版本，不写升级原因；`/bmadx-release` 这一版还不支持日期定版，改写「日期定版照旧手工做」。
+- 第一行写上次发版的 tag（没有就写「尚未发版」）、建议版本号和升级原因，以及「发版运行 `/bmadx-release`」。`version_scheme` 为 `date` 时，建议版本号就是今天的日期版本，不写升级原因；按日期定版也运行 `/bmadx-release`，它会补齐「七、线上」里列出的还没定版的日子。
 - `on_release_branch` 为 false 时，在第一行后面注明「按 <release_branch> 计算，当前在 <current_branch>」。`ignored_tags` 不为空时写进扫描提示：这些标签像写错的日期，被忽略了。
 - 按新增、变更、修复、移除、安全分小节；`breaking` 里的条目单列在最前面的「破坏性变更」小节，不在原类别重复；「其他」不列，只在末尾写「另有 N 条其他改动」。
 - 每条写成给人看的一句话：plan 条目用标题，必要时读 plan 的 Intent 改写得更清楚，附「工单 <编号>」和 plan 链接；提交条目附「提交 <短 SHA>」。

@@ -111,7 +111,7 @@
 | `version_scheme` | 生效的版本方案：`semver` 或 `date`。来自项目设置 `modules.bmadx.version_scheme`（`bmad setup` 时回答）；没设置时按已有标签推断；已经出现语义化版本标签时一律是 `semver`（日期定版应停用，`warnings` 会提示改设置） |
 | `last_tag` | 发布分支上可达的最新版本 tag，为空表示还没发过版。语义化版本：`v1.2.3`、`1.2.3`、`v1.2.3-rc.1` 都认，各段不带前导零，带不带 `v` 混用也按数值比较，带构建元数据 `+...` 的不认。日期版本：`v26.12.05`、同一天再定一版 `v26.12.05.1`，以及旧写法 `v2026.12.05`、`v2026.12.05.2`；月、日两位，必须是真实存在的日子；新旧写法按日期和序号一起排序。`v20.10.12` 这种两种都说得通的按 `version_scheme` 归类 |
 | `ignored_tags` | 形似日期、但日子不存在的 tag（如 `v26.13.01`、`v24.02.30`）：当成写错的日期忽略，不当成语义化版本 |
-| `release_branch` / `release_commit` / `current_branch` / `on_release_branch` | 发布分支名和它的提交、当前分支，以及当前是不是就在发布分支上；不在时 `warnings` 会说明 |
+| `release_branch` / `release_commit` / `current_branch` / `on_release_branch` | 发布分支名和它的提交、当前分支，以及当前是不是就在发布分支上（按分支名判断，功能分支和 main 指向同一个提交时也不算）；不在时 `warnings` 会说明。注意：这时待发布的标签、提交和 plan 按发布分支读，但验收状态（`done_plans`）和工单编号来自当前分支的工单树 |
 | `first_release` | 还没发过版时为 true，范围是整个提交历史 |
 | `base_version` / `base_version_file` | 没有 tag 时，从版本号文件读到的当前版本和文件名，作为建议版本号的起点（`package.json`、`pyproject.toml`、`Cargo.toml`、`VERSION`，以及 BMad 模块记录 `bmod-<code>/bmod.toml`） |
 | `entries.<类别>` | 类别为 `added`（新增）、`changed`（变更）、`fixed`（修复）、`removed`（移除）、`security`（安全）、`other`（其他，默认不列） |
@@ -128,25 +128,25 @@
 | `suggested_bump` / `suggested_version` | 建议的升级级别和版本号：有破坏性变更升主版本号（major；0.x 阶段升次版本号），有新增升次版本号（minor），否则升修订号（patch）；上一个 tag 是预发布版时为 `release`，建议定稿成同号正式版；日期方案时为 `date`，版本号是今天的日期（今天已经定过版就加序号，如 `v26.12.07.1`）；没有可发布的改动时为空 |
 | `count` | 除「其他」外的条目数（破坏性变更条目按原类别计入） |
 | `off_flow` / `off_flow_total` | 流程外改动：范围内改了产出目录外的文件、却没有 plan 一起提交的提交（没走 `bmad-build`；只改了线上记录 `OPS.md` 的不算），最新的在前，最多 20 条；`off_flow_total` 是总数。每条带 `sha`、`subject`、`files`（最多 5 个）、`file_count`。和 `entries` 里 `source: commit` 的条目基本是同一批提交（不含 `plan_deleted` 的），用途不同：这里提醒哪些改动没留下 plan、决定和暂缓记录 |
-| `undated_days` | 日期方案时，上一个版本 tag 以来有对外改动、还没定版的日子（`YYYY-MM-DD`，按提交时间的本地日期）；不是日期方案时为空 |
+| `undated_days` | 日期方案时，上一个日期标签以来有对外改动、还没定版的日子（`YYYY-MM-DD`）。和 `/bmadx-release` 的定版计划用同一套算法（`kb_days.py`）：只看发布分支的第一父链，合并进来的改动按合并那天算，按提交时间的本地日期分天；只改 BMad 产出、只改 OPS.md、定版提交都不算。还没有日期标签，或上一个日期标签不在主线上时为空，原因写在 `warnings` 里；不是日期方案时为空 |
 | `warnings` | 读取 git 超时等，写进扫描提示 |
 | `error` | 无法计算待发布内容的原因（如不是 git 仓库、找不到发布分支），写进扫描提示 |
 
 ## 七、线上（`ops`）
 
-线上记录 `OPS.md` 在项目根目录，由 bmadx 自带的 `_bmad/bmadx/scripts/ops.py` 维护：哪一版在哪个环境什么时候上线、线上设置改动、服务器操作，以及线上待办和暂缓。记录先进待提交队列（`.git/bmadx/ops-pending/`，不在工作区），在发布分支上、工作区干净时由 `ops.py flush` 提交进 `OPS.md`。线上记录不算待发布，也不算开发进度。
+线上记录 `OPS.md` 在项目根目录（`_bmad/` 所在的目录），由 bmadx 自带的 `_bmad/bmadx/scripts/ops.py` 维护：哪一版在哪个环境什么时候上线、线上设置改动、服务器操作、看到的线上情况（观察），以及线上待办和暂缓。记录先进待提交队列（`.git/bmadx/ops-pending/`，不在工作区），在发布分支上、工作区干净时由 `ops.py flush` 提交进 `OPS.md`。已提交的记录合并读当前工作区和发布分支上的 `OPS.md`。线上记录不算待发布，也不算开发进度。
 
 | 字段 | 含义 |
 |---|---|
 | `file` | `OPS.md`；还没有时为 null |
 | `count` / `pending` | `OPS.md` 里的记录条数；队列里还没提交的条数 |
-| `envs` | 各环境当前的版本：按时间最后一条结果为成功的「上线」或「回退」。带 `version`、`since`、`type`、`id` |
+| `envs` | 各环境当前的版本：按时间最后一条结果为成功的「上线」或「回退」。带 `version`、`since`、`type`、`id`、`line`、`queued` |
 | `not_deployed` | 各环境比当前版本新、已经打了 tag 却还没上线的版本（同一种版本方案里比较） |
-| `open` | 还开着的线上待办（没被「完成」「放弃」关闭）：`overdue` 为 true 表示到期时间已过；`queued` 表示还在队列里 |
+| `open` | 还开着的线上待办（没被「完成」「放弃」关闭）：`overdue` 为 true 表示到期时间已过；`queued` 表示还在队列里；带 `line` 和 `source`（由哪张工单转来） |
 | `deferred` | 还开着的线上暂缓，`due` 是重新考虑的条件 |
-| `recent` | 最近 10 条线上改动（上线、回退、设置、服务器），最新的在前 |
-| `frequent_settings` | 30 天内同一环境同一对象改了 3 次以上的设置，带每次的改动和原因：提示考虑固化进代码 |
-| `commands_in_agents` | 项目 `AGENTS.md` 里有没有写上线（`deploy`）和回退（`rollback`）命令（按关键词粗判） |
+| `recent` | 最近 10 条线上记录（上线、回退、设置、服务器、观察），最新的在前；每条带 `line`（OPS.md 行号，只在发布分支上或还在队列里时为 null）和 `queued` |
+| `frequent_settings` | 30 天内同一环境同一对象成功改了 3 次以上的设置（失败的尝试不算），带每次的改动和原因：提示考虑固化进代码 |
+| `commands_in_agents` | 项目 `AGENTS.md` 里有没有写上线（`deploy`）和回退（`rollback`）命令：按关键词粗判，跳过 bmadx-install 维护的规则区块（它本身就提到上线和回退）。只能说明提到了，不能证明命令真的能用 |
 | `undated_days` | 同 `unreleased.undated_days` |
 | `suspect_tickets` | 疑似线上事务的工单：还没完成、标题只说调设置或开关的；或已验收、却找不到改过产品文件的实现提交的。只做提示 |
 | `warnings` / `error` | `OPS.md` 里认不出的行、队列文件读不出来、不在 git 仓库等，写进扫描提示 |
