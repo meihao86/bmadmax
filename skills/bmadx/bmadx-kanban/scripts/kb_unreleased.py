@@ -175,7 +175,7 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: d
                              "请先建 main 分支（git branch -m main），或告诉 bmadx 发布分支叫什么",
                     "current_branch": branch}
         ref_name, ref = rb if rb else ("", "")
-        on_release = has_head and head == ref
+        on_release = has_head and branch == ref_name  # 比较分支名：功能分支和 main 指向同一个提交时也不算
         if has_head and not on_release:
             warnings.append(f"当前在 {branch or '游离 HEAD'}，不是发布分支 {ref_name}：待发布按 {ref_name} 计算，"
                             "当前分支上还没合并的改动不算")

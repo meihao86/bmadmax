@@ -169,11 +169,17 @@ def cmd_scan(args) -> None:
 
     if args.initiative:
         name = args.initiative.strip("/")
-        wants = [name] if name.startswith(CONTAINER_PREFIXES) else [p + name for p in CONTAINER_PREFIXES]
-        picked = [d for d, _ in found if d.name in wants]
-        result["filter"] = picked[0].name if picked else wants[0]
+        if "/" in name:  # 写了路径（相对产出目录）：精确匹配
+            picked = [d for d, _ in found if rel(out_dir, d) == name]
+            wants = [name]
+        else:
+            wants = [name] if name.startswith(CONTAINER_PREFIXES) else [p + name for p in CONTAINER_PREFIXES]
+            picked = [d for d, _ in found if d.name in wants]
         if not picked:
             fail(f"在 {rel(root, out_dir)}/ 下找不到 {' / '.join(wants)}")
+        if len(picked) > 1:
+            fail("有多个专项叫这个名字，请写相对产出目录的路径：" + "、".join(rel(out_dir, d) for d in picked))
+        result["filter"] = rel(out_dir, picked[0])
         # 选中的容器连同它下面的子 initiative
         keep = set(picked)
         for d, parent in found:

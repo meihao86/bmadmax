@@ -42,7 +42,7 @@ def run(cmd: list[str]) -> subprocess.CompletedProcess | None:
 def main_checkout(p: Path) -> Path | None:
     """p 是 git 链接工作树（`.git` 是文件、gitdir 下有 commondir）时返回主检出目录，否则 None。
 
-    子模块的 `.git` 也是文件，但它的 gitdir 下没有 commondir，所以不算。"""
+    子模块的 `.git` 也是文件，但它的 gitdir 下没有 commondir，所以不算；裸仓库的工作树也不算。"""
     g = p / ".git"
     if not g.is_file():
         return None
@@ -59,6 +59,8 @@ def main_checkout(p: Path) -> Path | None:
         return None
     common = Path(cd.read_text(encoding="utf-8", errors="replace").strip())
     common = (common if common.is_absolute() else gitdir / common).resolve()
+    if common.name != ".git":  # 裸仓库的工作树：没有主检出目录，不往裸仓库外面找
+        return None
     return common.parent
 
 

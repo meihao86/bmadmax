@@ -11,7 +11,8 @@ from pathlib import Path
 from kb_common import read, rel, skipped
 
 # 语义化版本 tag：v 前缀可有可无，各段不带前导零（SemVer 2.0），可带预发布后缀（如 v1.1.0-rc.1），不认构建元数据（+...）
-SEMVER_TAG_RE = re.compile(r"^(v?)(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$")
+SEMVER_TAG_RE = re.compile(r"^(v?)(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
+                           r"(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$")
 # 日期 tag：v26.12.05 / v26.12.05.1（两位年份，2000–2099 年），旧格式 v2026.12.05 / v2026.12.05.2；
 # 月、日固定两位，序号从 1 起、不带前导零
 DATE_TAG_RE = re.compile(r"^v?(\d{2}|20\d{2})\.(\d{2})\.(\d{2})(?:\.([1-9]\d*))?$")
@@ -74,6 +75,8 @@ def classify_tags(tags: list[str], scheme: str = "") -> dict:
 
     两种都说得通的（如 v20.10.12）按项目设置 version_scheme 归类；没有设置时，有日期标签而没有
     语义化标签就算日期。出现语义化标签后日期定版应停用：生效的方案是 semver，并给出提示。"""
+    raw = scheme
+    scheme = scheme if scheme in SCHEMES else ""  # 不认识的设置当作没设置，按标签推断
     date_only, semver_only, both, bad = [], [], [], []
     for t in tags:
         dk, sk = date_key(t), semver_key(t)
@@ -95,8 +98,8 @@ def classify_tags(tags: list[str], scheme: str = "") -> dict:
     if scheme == "date" and semvers:
         warnings.append(f"已有语义化版本标签（{max(semvers, key=semver_key)}），日期定版应停用："
                         "把 _bmad/config.toml 里 modules.bmadx.version_scheme 改成 semver")
-    if scheme and scheme not in SCHEMES:
-        warnings.append(f"modules.bmadx.version_scheme = {scheme!r} 不认识，只能是 date 或 semver；已按标签推断")
+    if raw and raw not in SCHEMES:
+        warnings.append(f"modules.bmadx.version_scheme = {raw!r} 不认识，只能是 date 或 semver；已按标签推断")
     if dates and semvers and scheme != "date":
         warnings.append("日期标签和语义化标签混用：待发布从最新的语义化标签算起")
     return {"scheme": effective, "date": dates, "semver": semvers, "bad_dates": bad, "warnings": warnings}

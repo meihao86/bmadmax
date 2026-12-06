@@ -83,6 +83,7 @@ UX_TEMPLATES = {
     "website-design": ["Open questions"],
     "trigger-map": ["Open questions"],
 }
+KNOWN_TEMPLATES = set(TEMPLATE_SECTIONS) | set(ARCH_TEMPLATES) | set(UX_TEMPLATES) | {"decision-record"}
 
 
 def collect(root: Path, files: list[Path]) -> dict:
@@ -138,7 +139,8 @@ def collect(root: Path, files: list[Path]) -> dict:
                     cur["text"] += " " + ln.strip()
             continue
 
-        if is_plan(p):
+        # 文件名像 plan、但 frontmatter 写的是已知文档模板（如 migration-plan.md）的，按文档处理
+        if is_plan(p) and str(fm.get("template", "")).lower() not in KNOWN_TEMPLATES:
             status = fm.get("status", "")
             fenced = fenced_lines(lines)
             for sec in sections(lines, ["Code Review"], body):
