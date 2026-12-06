@@ -7,6 +7,8 @@
 
   scan  [--initiative <名称>]   只读扫描，向 stdout 输出一个 JSON
   write --block <文件|->         把看板正文写进 kanban.md 的 AUTO 区，手写区原样保留
+  release-plan [--since <起点>]  按日期定版：列出还没定版的日子（只读）
+  release-apply --plan <文件|->  按日期定版：按确认过的计划打标签、提交 CHANGELOG.md（不推送）
 
 项目根目录取 --project-root，否则从当前目录向上找第一个含 _bmad/ 的文件夹；git 链接工作树里没有
 _bmad/ 时，根目录是工作树自己，_bmad/ 用主检出目录的。
@@ -58,6 +60,7 @@ from kb_docs import (
     project_memory,
 )
 from kb_ops import ops_summary
+from kb_release import ReleaseError, release_apply, release_plan
 from kb_unreleased import accept_state, output_matcher, unreleased
 from kb_versions import (
     CATEGORIES,
@@ -335,6 +338,23 @@ def cmd_write(args) -> None:
     print(json.dumps({"kanban": rel(root, path), "created": created, "gitignore": ignored}, ensure_ascii=False))
 
 
+def cmd_release(args) -> None:
+    """release-plan / release-apply：结果是一个 JSON；出错时 ok 为 false，退出码 1（参数或状态不对）或 2（现在不安全）。"""
+    root = find_root(args.project_root)
+    cfg = load_config(root)
+    try:
+        if args.cmd == "release-plan":
+            out = release_plan(root, cfg["output_folder"], cfg["version_scheme"], args.since or "")
+        else:
+            raw = sys.stdin.read() if args.plan == "-" else Path(args.plan).read_text(encoding="utf-8-sig")
+            out = release_apply(root, cfg["version_scheme"], json.loads(raw))
+    except (ReleaseError, json.JSONDecodeError, KeyError) as e:
+        code = e.code if isinstance(e, ReleaseError) else 1
+        print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
+        sys.exit(code)
+    print(json.dumps(out, ensure_ascii=False, indent=1))
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--project-root")
@@ -344,8 +364,12 @@ def main() -> None:
     w = sub.add_parser("write", help="写入 kanban.md 的 AUTO 区")
     w.add_argument("--block", required=True, help="看板正文所在文件，- 表示从 stdin 读")
     w.add_argument("--snapshot", required=True, help="scan 输出的 snapshot，写入前核对扫描之后项目没变")
+    rp = sub.add_parser("release-plan", help="按日期定版：列出还没定版的日子和每天的提交（只读）")
+    rp.add_argument("--since", help="第一次定版的起点：YYYY-MM-DD 或提交号")
+    ra = sub.add_parser("release-apply", help="按日期定版：按确认过的计划打标签、写并提交 CHANGELOG.md")
+    ra.add_argument("--plan", required=True, help="计划 JSON 所在文件，- 表示从 stdin 读")
     args = ap.parse_args()
-    {"scan": cmd_scan, "write": cmd_write}[args.cmd](args)
+    {"scan": cmd_scan, "write": cmd_write, "release-plan": cmd_release, "release-apply": cmd_release}[args.cmd](args)
 
 
 if __name__ == "__main__":
