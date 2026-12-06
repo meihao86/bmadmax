@@ -42,6 +42,7 @@ npx skills add meihao86/bmadmax/skills/bmadx/bmadx-install --list
 - 把 bmadx 模块（模块记录 `bmod-bmadx`、`bmadx-kanban`、`bmadx-release`）装进项目
 - 按客户端指定实现子代理的模型和 medium 思考程度：Claude Code 用 sonnet，Codex 用 terra，Antigravity 用 hydrogen，其他客户端沿用当前会话的模型；指定的模型不可用时也沿用当前会话的模型
 - 让 `bmad-build` 与 `bmad-retrospective` 完成后自动刷新看板
+- 限定测试范围：构建时 plan 里的情况表只有「出错会造成实际损失」的行才配测试，评审除了提加测试也提合并和删除；你的全局规则里有「测试编写」一节时按它（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md` 等），没有时用 bmadx 的缺省口径
 - 在 `AGENTS.md` 写入中文术语与记录约定（`CLAUDE.md` 通过 `@AGENTS.md` 引用）
 - 执行 `bmad setup`：它会问项目的版本方案（语义化版本 `semver`，或按日期 `date`，如 v26.12.05）；项目里还有改名前的 `bmad-max-kanban`、`bmad-max-release` 时，它会问你要不要删
 - 已有代码的项目，问你要不要运行 `bmad-project-context` 建立项目规则（空项目跳过）

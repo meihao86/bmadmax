@@ -1,6 +1,6 @@
 ---
 name: bmadx-install
-description: 一键为当前项目装好 BMad：初始化 git、按 bmadx 核对过的固定版本（BMad v7.2.0）安装 core-tools 与 method 两组 skills，以及 bmadx-kanban 看板和 bmadx-release 发版两个技能，按客户端指定实现子代理的模型（Claude Code 用 sonnet、Codex 用 terra、Antigravity 用 hydrogen，其他客户端沿用当前会话的模型）和 medium 思考程度，写入中文术语与记录约定，最后执行 bmad setup。用户输入 /bmadx-install 或说「bmadx-install」「一键装 bmad」时使用。
+description: 一键为当前项目装好 BMad：初始化 git、按 bmadx 核对过的固定版本（BMad v7.2.0）安装 core-tools 与 method 两组 skills，以及 bmadx-kanban 看板和 bmadx-release 发版两个技能，按客户端指定实现子代理的模型（Claude Code 用 sonnet、Codex 用 terra、Antigravity 用 hydrogen，其他客户端沿用当前会话的模型）和 medium 思考程度，让构建和评审按用户全局规则里的「测试编写」限定测试范围（没有时用缺省口径），写入中文术语与记录约定，最后执行 bmad setup。用户输入 /bmadx-install 或说「bmadx-install」「一键装 bmad」时使用。
 disable-model-invocation: true
 ---
 
@@ -68,7 +68,7 @@ npx skills add meihao86/bmadmax/skills/bmadx/bmadx-release --agent claude-code c
 
 ## 4. 写入项目级自定义
 
-用 BMad 的项目级自定义覆盖默认值：字符串值整体替换默认值，不做合并。项目根目录下没有 `_bmad/custom/` 时先创建，再写入下面 3 个文件。每个文件是 TOML，以 `[workflow]` 表开头，下面接 4.3 表里列出的键。
+用 BMad 的项目级自定义覆盖默认值：字符串值整体替换默认值，普通数组追加在默认值后面，带 `id` 的表数组按 `id` 整项替换。项目根目录下没有 `_bmad/custom/` 时先创建，再写入下面 3 个文件。每个文件是 TOML，以 `[workflow]` 表开头，下面接 4.5 表里列出的键。
 
 ### 4.1 指定实现子代理的模型和思考程度
 
@@ -109,16 +109,48 @@ HANDOFF 的引用段（`>` 开头的各行）照抄自 BMad 7.2.0 `bmad-build/cu
 on_complete = "Run the bmadx-kanban skill to refresh kanban.md in the project root. If no person is present (a headless or orchestrated run), do not ask any questions; report problems and finish."
 ```
 
-### 4.3 三个文件的内容
+### 4.3 测试范围
+
+BMad 构建时有一步「Matrix Test Audit」：plan 里 I/O 与边界情况表的每一行都要有测试；评审也只会提加测试。这样测试会越积越多。下面这条常驻规则（记为 TESTS）让构建按用户全局规则里的「测试编写」一节决定哪些行配测试；没有这一节时按缺省口径。它写进 `bmad-build.toml` 和 `bmad-build-auto.toml` 的 `persistent_facts`：
+
+```toml
+persistent_facts = [
+  "[bmadx] Test scope. If the global instructions you have loaded contain a section on writing tests (titled 测试编写), follow it; it replaces the defaults in this entry. Defaults: (1) Write tests only for behavior whose failure causes real damage: security and permissions, data writes and deletes, money and quotas, content sent outward (channel messages, alerts, external APIs), and database migrations. Layout, wording, display formatting and the behavior of third-party libraries get no tests of their own. (2) Keep the plan's I/O & Edge-Case Matrix complete, but only rows inside that scope need a test; mark every other row's Scenario cell with `[no test: <reason>]`. Several rows that exercise one function may share one test. In the Matrix Test Audit, a `[no test]` row needs no test, and every other row must be covered by a test that ran and passed. (3) Test each behavior once, at the lowest layer that can see it: unit tests for pure logic, database tests only when the database is the point, browser checks only for pages loading and the main flow working. (4) A fix gets one test that catches it, merged into an existing test when it fits. (5) When a change removes or replaces a feature, delete or update the tests that covered it in the same change. (6) Keep the full test suite under 10 minutes; when it is slower, look at the 20 slowest tests first.",
+]
+```
+
+规则：
+- `persistent_facts` 是数组，BMad 把它追加在默认值后面，不会替换项目自己写的条目。写入时先读出已有的数组，只替换以 `[bmadx]` 开头的条目（没有就追加），其他条目原样保留、顺序不变。
+- 两个技能的 `customize.toml` 的 `[workflow]` 下没有 `persistent_facts` 时，不写这条，在汇报里说明。
+
+### 4.4 评审也提合并和删除
+
+评审审查只会提「缺测试」。下面这段（记为 REVIEW_TESTS）追加到两个审查的提示末尾，让它们也能提出合并和删除：
+- `quick_lenses` 里 `id = "quick"` 的审查：构建默认走 quick 评审。
+- `thorough_lenses` 里 `id = "verification-gap"` 的审查：只在 thorough 评审时运行。
+
+```text
+Test scope (bmadx): if the global instructions you have loaded contain a section on writing tests (titled 测试编写), judge tests against it; otherwise use these defaults: tests belong only on behavior whose failure causes real damage (security and permissions, data writes and deletes, money and quotas, content sent outward, database migrations); each behavior is tested once, at the lowest layer that can see it; and tests of removed or replaced code are deleted in the same change. Besides missing tests, also report tests this change should merge or delete: tests that duplicate another test of the same behavior, tests at a higher layer than needed, tests outside that scope that this change added, and tests that still exercise code this change deleted or replaced. For each one, name the test and say whether to merge it (and into which test) or delete it.
+```
+
+BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项：
+1. 分别读项目里装好的 `bmad-build/customize.toml` 和 `bmad-build-auto/customize.toml`，找到这两个 `id` 的那一项，照抄它的全部字段（`id`、`name`、`instruction`，以及别的字段）。
+2. `instruction` 写成「原文 + 空一行 + REVIEW_TESTS」。
+3. 写成 `[[workflow.quick_lenses]]` 或 `[[workflow.thorough_lenses]]` 表，放在文件里 `[workflow]` 表的键之后。
+
+某个技能没有这个 `id` 的审查时，不写这一项，在汇报里说明。
+
+### 4.5 三个文件的内容
 
 | 文件 | `[workflow]` 下写入 |
 |---|---|
-| `_bmad/custom/bmad-build.toml` | HANDOFF + ON_COMPLETE |
-| `_bmad/custom/bmad-build-auto.toml` | 只写 HANDOFF |
+| `_bmad/custom/bmad-build.toml` | HANDOFF + ON_COMPLETE + TESTS，以及 4.4 的两项审查 |
+| `_bmad/custom/bmad-build-auto.toml` | HANDOFF + TESTS，以及 4.4 的两项审查 |
 | `_bmad/custom/bmad-retrospective.toml` | 只写 ON_COMPLETE |
 
 规则：
 - 目标文件已存在时先读，只增改上表列出的键，保留其他已有配置，不要整体覆盖。
+- 已有同 `id` 的审查项时：`instruction` 里含 `Test scope (bmadx):` 的是本技能写的，按 4.4 重新生成；不含的是项目自己的定制，不要覆盖，在汇报里说明，由用户决定怎么合并。
 - 先核对键还在：在项目里装好的 `bmad-build`、`bmad-build-auto`、`bmad-retrospective` 的 `customize.toml` 的 `[workflow]` 下，确认上表要写的键（`implementation_handoff`、`on_complete`）都有声明。某个技能已经没有这个键时，不要给它写这个键（写了也不会生效），在汇报里说明哪个功能因此不可用。
 - 已有的 `implementation_handoff` 或 `on_complete` 不是空值、也不等于 HANDOFF 或 ON_COMPLETE 时，不要覆盖，在汇报里说明，由用户决定怎么合并。例外：它是本技能写入的内容（旧版或当前版）时直接换成新版。本技能写入的内容指：`implementation_handoff` 以 `Launch a subagent with no prior conversation context. Call the Agent tool with`、`Launch a subagent with no prior conversation context. If your subagent tool lets you choose the model and reasoning effort` 或 `Launch a subagent with no prior conversation context. Choose its model by the host you are running in` 开头；`on_complete` 以 `Run the bmad-max-kanban skill to refresh kanban.md`（改名前的旧版）或 `Run the bmadx-kanban skill to refresh kanban.md` 开头。
 - 已有文件里 `workflow` 的键写成了点号形式（`workflow.on_complete = ...`）或已有 `[workflow]` 表时，把键写进同一处，不要再新建一个 `[workflow]` 表，否则 TOML 会因重复定义而无效。写完用 `uv run python -c "import tomllib,sys; tomllib.load(open(sys.argv[1],'rb'))" <文件>` 确认能解析。
@@ -190,7 +222,7 @@ bmad setup 完成后，按项目情况决定是否运行 `bmad-project-context`�
 - core-tools、method 各自的版本号（第 6 步之后读到的）；任一个读不到或不是 7.2.0，都附上第 2 步的提醒；用户不同意升级或无人值守而跳过第 2 步时说明
 - `version_scheme` 的值，`_bmad/bmadx/scripts/memlog.py` 是否装上
 - bmadx 模块（`bmod-bmadx`、bmadx-kanban、bmadx-release）是否装上
-- 三个覆盖文件：各自新建、更新还是因冲突未改
+- 三个覆盖文件：各自新建、更新还是因冲突未改；测试范围（TESTS）和两项审查是否写入
 - `AGENTS.md` 术语区块：新建、追加、替换，还是因标记不成对未改
 - `CLAUDE.md`：是否新增了 `@AGENTS.md` 引用、是否删除了旧区块
 - bmad setup 结果：是否 current
