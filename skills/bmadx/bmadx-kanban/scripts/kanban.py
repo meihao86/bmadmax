@@ -43,6 +43,7 @@ from kb_board import (
     scan_board,
 )
 from kb_common import (
+    bmad_dir,
     fail,
     fenced_lines,
     find_root,
@@ -85,17 +86,22 @@ END_RE = re.compile(r"^\s*<!-- END AUTO\b.*-->\s*$")
 
 
 def snapshot(root: Path, out_dir: Path) -> str:
-    """扫描输入的指纹：HEAD、tag、发布分支、产出目录里的 md/toml、AGENTS.md、Claude Code 记忆。写入前核对，防止旧结果晚写。"""
+    """扫描输入的指纹：HEAD 和当前分支、tag、发布分支和远端默认分支、BMad 配置、产出目录里的 md/toml、AGENTS.md、
+    OPS.md 和线上记录队列、Claude Code 记忆。写入前核对，防止旧结果晚写。"""
     import hashlib
     h = hashlib.sha256()
     # 发布分支（main / master）也算：待发布按它计算，停在别的分支时它可能单独前进
-    for args in (("rev-parse", "-q", "--verify", "HEAD"), ("tag", "-l"),
-                 ("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/main", "refs/heads/master")):
+    # 当前分支、远端默认分支也算：没有 main / master 时待发布按远端默认分支算
+    for args in (("rev-parse", "-q", "--verify", "HEAD"), ("symbolic-ref", "-q", "HEAD"), ("tag", "-l"),
+                 ("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/main", "refs/heads/master"),
+                 ("symbolic-ref", "-q", "refs/remotes/origin/HEAD"), ("rev-parse", "-q", "--verify", "refs/remotes/origin/HEAD")):
         r = run(["git", "-C", str(root), *args])
         h.update((r.stdout if r is not None and r.returncode == 0 else "").encode())
     files = [p for p in out_dir.rglob("*") if p.suffix in (".md", ".toml") and p.name != "kanban.md"
              and not skipped(root, p)] if out_dir.is_dir() else []
     files += [root / n for n in ("AGENTS.md", "CLAUDE.md", "OPS.md")]
+    bmad = bmad_dir(root)  # BMad 配置（产出目录、版本方案等）
+    files += [bmad / "config.toml", *sorted((bmad / "custom").glob("*.toml"))] if bmad.is_dir() else []
     with contextlib.suppress(Exception):  # 线上记录的待提交队列
         files += sorted(ops.queue_dir(root).glob("*.json"))
     cm = claude_memory(root)
@@ -207,7 +213,7 @@ def cmd_scan(args) -> None:
             "status": fm.get("status", ""),
             "parent": fm_parent or (parent.name if parent else ""),
             "active": is_active(d),
-            "board": scan_board(root, d) if has_tree else {"unsliced": True},
+            "board": {**(scan_board(root, d) if has_tree else {"unsliced": True}), "container": rel(out_dir, d)},
             "items": collect(root, files),
         })
     # active 的排第一，其余按路径（子容器紧跟在上级后面）

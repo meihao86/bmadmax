@@ -88,6 +88,8 @@ def find_root(given: str | None) -> Path:
             if bmad_dir(p).is_dir():
                 return p
             fail(f"git 工作树 {p} 和它的主检出目录都没有 _bmad/，先运行 bmad setup")
+        if (p / ".git").exists():  # 到了 git 仓库（含子模块、裸仓库的工作树）的边界：不往外层的项目找
+            fail(f"git 仓库 {p} 里没有 _bmad/：先在这个仓库运行 bmad setup，或用 --project-root 指定项目")
     fail("当前目录及其上级都没有 _bmad/，先运行 bmad setup")
 
 

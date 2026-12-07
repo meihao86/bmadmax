@@ -55,7 +55,7 @@ def ops_summary(root: Path, tags: list[str], boards: list, unreleased: dict, tod
         return {"error": str(e)}
     allrecs = recs + [{**r, "queued": True} for r in pending]
     events = [r for r in allrecs if r["type"] in ops.EVENT_TYPES]
-    events.sort(key=lambda r: (r["time"], r.get("seq", 0)))
+    events.sort(key=lambda r: (parse_time(r["time"]) or dt.datetime.min, r.get("seq", 0)))
 
     envs: dict[str, dict] = {}
     for r in events:  # 按时间顺序，后面的成功上线或回退覆盖前面的
@@ -89,7 +89,8 @@ def ops_summary(root: Path, tags: list[str], boards: list, unreleased: dict, tod
         if r["type"] == "设置" and t and since <= t <= until and r["result"].strip().lower() in ops.RESULTS_OK:
             groups.setdefault((r["env"], r["object"]), []).append(r)
     frequent = [{"env": e, "object": o, "count": len(rs),
-                 "changes": [{"time": r["time"], "content": r["content"], "reason": r["reason"]} for r in rs]}
+                 "changes": [{"time": r["time"], "content": r["content"], "reason": r["reason"], "id": r["id"],
+                              "line": r.get("line"), "queued": bool(r.get("queued"))} for r in rs]}
                 for (e, o), rs in groups.items() if len(rs) >= FREQUENT_COUNT]
 
     agents = root / "AGENTS.md"
@@ -97,7 +98,8 @@ def ops_summary(root: Path, tags: list[str], boards: list, unreleased: dict, tod
     commands = {"deploy": bool(DEPLOY_RE.search(text)), "rollback": bool(ROLLBACK_RE.search(text))}
 
     return {
-        "file": ops.OPS_FILE if (root / ops.OPS_FILE).is_file() else None,
+        # 工作区里没有 OPS.md、但发布分支上已经有记录（停在旧的功能分支上）时也算有
+        "file": ops.OPS_FILE if (root / ops.OPS_FILE).is_file() or recs else None,
         "count": len(recs),
         "pending": len(pending),
         "envs": envs,
@@ -123,10 +125,11 @@ def suspect_tickets(boards: list, unreleased: dict) -> list[dict]:
         for col in OPEN_COLUMNS:
             for r in cols.get(col, []):
                 title = str(r.get("title", ""))
-                key = (r.get("plan") or r.get("epic"), r.get("ref"))  # 同一个局部编号在不同专项里会重复
+                key = (b.get("container"), r.get("epic"), r.get("ref"))  # 同一个局部编号在不同专项里会重复
                 if SETTING_RE.search(title) and not CODE_RE.search(title) and key not in seen:
                     seen.add(key)
                     out.append({"ref": r.get("ref"), "title": title, "column": col, "plan": r.get("plan"),
+                                "container": b.get("container"),
                                 "why": "标题只说调设置或开关"})
     entries = unreleased.get("entries", {}) if isinstance(unreleased, dict) else {}
     for items in entries.values():

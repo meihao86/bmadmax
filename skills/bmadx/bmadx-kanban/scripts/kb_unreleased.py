@@ -18,6 +18,7 @@ from kb_common import (
     split_frontmatter,
 )
 from kb_days import day_groups, on_first_parent
+from kb_docs import KNOWN_TEMPLATES
 from kb_versions import (
     CATEGORIES,
     PLAN_CATEGORY,
@@ -136,17 +137,23 @@ def run_ok(root: Path, *args: str) -> bool:
     return git(root, *args) is not None
 
 
+def template_doc(text: str) -> bool:
+    """文件名像 plan、frontmatter 却写着已知文档模板（如 migration-plan.md）：是文档，不是 build plan。"""
+    return str(split_frontmatter(text)[0].get("template", "")).lower() in KNOWN_TEMPLATES
+
+
 def plan_sources(root: Path, out_dir: Path, ref: str, from_disk: bool, tracked: set,
                  in_out: Callable[[str], bool]) -> list[tuple[str, Path, str]]:
     """待发布要看的 plan：(相对路径, 路径, 内容)。在发布分支上读工作区；不在时按发布分支上的版本读。"""
     if from_disk:
-        return [(rel(root, p), p, read(p)) for p in sorted(out_dir.rglob("*.md")) if out_dir.is_dir()
-                and is_plan(p) and not skipped(root, p)]
+        out = [(rel(root, p), p, read(p)) for p in sorted(out_dir.rglob("*.md")) if out_dir.is_dir()
+               and is_plan(p) and not skipped(root, p)]
+        return [x for x in out if not template_doc(x[2])]
     out = []
     for f in sorted(tracked):
         if is_plan(Path(f)) and in_out(f):
             text = git(root, "show", f"{ref}:./{f}")
-            if text is not None:
+            if text is not None and not template_doc(text):
                 out.append((f, root / f, text))
     return out
 
@@ -193,6 +200,14 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: d
         return {"error": f"git 超时（{TIMEOUT} 秒）：{e}"}
 
     in_out = output_matcher(root, out_dir)
+    doc_cache: dict[str, bool] = {}
+
+    def doc_like(f: str) -> bool:
+        """提交里名字像 plan 的文件其实是文档：按它现在（发布分支上）的内容判断；已经删掉的当 plan。"""
+        if f not in doc_cache:
+            text = read(root / f) if on_release and (root / f).is_file() else git(root, "show", f"{ref}:./{f}")
+            doc_cache[f] = bool(text) and template_doc(text)
+        return doc_cache[f]
 
     # 改名：把旧路径映射到当前路径（git log 新的在前，倒着处理）
     to_now: dict[str, str] = {}
@@ -241,7 +256,7 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: d
             continue
         if info["type"] == "chore" and info["scope"] == "release":
             continue
-        plans = sorted({now(x) for x in c["files"] if in_out(x) and is_plan(Path(x))})
+        plans = sorted(p for p in {now(x) for x in c["files"] if in_out(x) and is_plan(Path(x))} if not doc_like(p))
         live = [p for p in plans if ((root / p).is_file() if on_release else p in tracked)]
         if live:  # 实现提交：代码和 plan 一起提交（bmad-build 的做法）
             for p in live:

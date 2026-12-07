@@ -368,7 +368,8 @@ def claude_memory(root: Path) -> dict | None:
             cands.append(Path(lines[0]))
         if len(lines) > 1:
             common = Path(lines[1]) if Path(lines[1]).is_absolute() else root / lines[1]
-            cands.append(common.resolve().parent)
+            if common.resolve().name == ".git":  # 裸仓库没有主检出目录，不往它外面找
+                cands.append(common.resolve().parent)
     cands.append(root)
     for c in dict.fromkeys(cands):
         d = base / re.sub(r"[^A-Za-z0-9]", "-", str(c)) / "memory"
