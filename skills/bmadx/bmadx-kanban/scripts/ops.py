@@ -70,8 +70,11 @@ SECRET_RES = [
     re.compile(r"\b\d{6,12}:[A-Za-z0-9_-]{30,}\b"),  # Telegram 机器人令牌
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}"),
     re.compile(r"://[^/\s:@]+:[^/\s@]{4,}@"),  # postgres://user:pass@host
-    re.compile(r"(?i)\b(?:password|passwd|pwd|secret|token|api[_-]?key)\s*[:=：]\s*(?!<)[^\s<>]{6,}"),
-    re.compile(r"(?:密码|口令|密钥|令牌)\s*(?:是|为)?\s*[:=：]?\s*(?!<)[A-Za-z0-9!@#$%^&*_+=./-]{6,}"),
+    # 赋值写法：值里至少有一个数字，且不是全大写的环境变量名（DB_PASS）、不是 <redacted> 这类占位
+    re.compile(r"(?i)\b(?:password|passwd|pwd|secret|token|api[_-]?key)\s*[:=：]\s*(?!<)(?-i:(?![A-Z][A-Z0-9_]*\b))"
+               r"(?=[^\s<>]*\d)[^\s<>]{6,}"),
+    re.compile(r"(?:密码|口令|密钥|令牌)\s*(?:是|为)?\s*[:=：]?\s*(?!<)(?![A-Z][A-Z0-9_]*\b)"
+               r"(?=[A-Za-z0-9!@#$%^&*_+=./-]*\d)[A-Za-z0-9!@#$%^&*_+=./-]{6,}"),
 ]
 HEADER = ("# 线上记录\n\n"
           "由 bmadx 的 `ops.py` 追加，一行一条，不改旧行：哪一版何时上线、线上设置改动、服务器操作、看到的线上情况，"
@@ -117,9 +120,21 @@ def common_dir(root: Path) -> Path:
     return (common if common.is_absolute() else (root / common)).resolve()
 
 
+def project_key(root: Path) -> str:
+    """项目在仓库里的相对路径（仓库根是「_root」）：同一个仓库里有几个 BMad 项目时，各用各的队列。"""
+    prefix = git(root, "rev-parse", "--show-prefix").stdout.strip().strip("/")
+    return re.sub(r"[^0-9A-Za-z._-]", "_", prefix) if prefix else "_root"
+
+
 def queue_dir(root: Path) -> Path:
-    """队列放在 git 的公共目录里：不在工作区，工作树之间共用。"""
-    return common_dir(root) / "bmadx" / "ops-pending"
+    """队列放在 git 的公共目录里：不在工作区，同一个项目的各个工作树共用，不同项目分开。"""
+    return common_dir(root) / "bmadx" / "ops-pending" / project_key(root)
+
+
+def legacy_queue(root: Path) -> list[Path]:
+    """0.3.0 的队列不分项目，直接放在 ops-pending/ 下：只报出来，不自动归到任何项目。"""
+    old = common_dir(root) / "bmadx" / "ops-pending"
+    return sorted(old.glob("*.json")) if old.is_dir() else []
 
 
 @contextlib.contextmanager
@@ -185,6 +200,9 @@ def parse_ops(text: str, file: str = OPS_FILE) -> tuple[list[dict], list[str]]:
             warns.append(f"{file}:{n} 认不出这一行（列数、编号或类型不对），已跳过")
             continue
         rec = dict(zip(FIELDS, [*cells, ""][:len(FIELDS)], strict=True))
+        if len(cells) == len(OLD_FIELDS) and rec["type"] not in CLOSE_TYPES and rec["ref"] \
+                and not ID_RE.match(rec["ref"]):
+            rec["source"] = rec["ref"]  # 0.3.0 把来源工单写在「关联」列里
         rec["line"] = n
         recs.append(rec)
     return recs, warns
@@ -205,6 +223,11 @@ def committed_text(root: Path) -> str:
     return r.stdout if r is not None and r.returncode == 0 else ""
 
 
+def load_committed(root: Path) -> list[dict]:
+    """发布分支上真正提交了的记录：判断「已经提交过」「还开着」只认这里，不认工作区里没提交的改动。"""
+    return parse_ops(committed_text(root))[0]
+
+
 def load_all(root: Path) -> tuple[list[dict], list[dict], list[str]]:
     """(已提交的记录, 队列里的记录, 警告)。已提交的记录合并工作区和发布分支上的 OPS.md，按编号去重。"""
     p = root / OPS_FILE
@@ -216,15 +239,23 @@ def load_all(root: Path) -> tuple[list[dict], list[dict], list[str]]:
             r["line"] = None  # 只在发布分支上，当前工作区里没有这一行
             recs.append(r)
             seen.add(r["id"])
+    pending = read_queue(queue_dir(root), warns)
+    old = legacy_queue(root)
+    if old:
+        warns.append(f"旧版队列（{old[0].parent}）里还有 {len(old)} 条没提交的记录，不确定属于哪个项目："
+                     "请人工核对后用 ops.py add 重新记，再删掉这些文件")
+    return recs, pending, warns
+
+
+def read_queue(q: Path, warns: list[str]) -> list[dict]:
     pending = []
-    q = queue_dir(root)
     if q.is_dir():
         for f in sorted(q.glob("*.json")):
             try:
                 pending.append(json.loads(f.read_text(encoding="utf-8")))
             except (OSError, json.JSONDecodeError):
                 warns.append(f"队列里的 {f.name} 读不出来，已跳过")
-    return recs, pending, warns
+    return pending
 
 
 def open_items(records: list[dict]) -> list[dict]:
@@ -262,11 +293,15 @@ def cmd_add(args) -> dict:
     rec = {f: (getattr(args, f, None) or "").strip() for f in FIELDS}
     rec["type"] = rtype
     if args.time:
-        try:
-            dt.datetime.strptime(args.time.strip(), TIME_FORMAT)
+        try:  # 统一存成标准写法（2026-02-03 09:05），排序和比较才可靠
+            rec["time"] = dt.datetime.strptime(args.time.strip(), TIME_FORMAT).strftime(TIME_FORMAT)
         except ValueError:
             raise OpsError(f"时间 {args.time!r} 的格式不对，要写成 YYYY-MM-DD HH:MM（本机时区）") from None
-    rec["time"] = (args.time or now.strftime(TIME_FORMAT)).strip()
+    else:
+        rec["time"] = now.strftime(TIME_FORMAT)
+    if rec["source"] and re.fullmatch(r"[0-9]+(?:\.[0-9]+)*", rec["source"]):
+        raise OpsError(f"来源 {rec['source']!r} 只有编号：不同专项里同号的工单会混，写成「专项文件夹/编号」，"
+                       "如 initiative-checkout/1.2")
     missing = [f for f in REQUIRED[rtype] if not rec[f]]
     if missing:
         names = dict(zip(FIELDS, COLUMNS, strict=True))
@@ -276,11 +311,12 @@ def cmd_add(args) -> dict:
         raise OpsError(f"「{dict(zip(FIELDS, COLUMNS, strict=True))[field]}」里像是密钥、密码或令牌的真实值；"
                        "只写「已轮换」「改成环境变量 XXX」这类说法")
     q = queue_dir(root)
-    with locked(q.parent):
+    with locked(common_dir(root) / "bmadx"):
         recs, pending, _ = load_all(root)
         everything = recs + pending
-        if rtype in CLOSE_TYPES and rec["ref"] not in {r["id"] for r in open_items(everything)}:
-            raise OpsError(f"{rec['ref']} 不是还开着的线上待办或暂缓")
+        # 关闭只认发布分支上已提交的、或队列里的待办；只在别的分支工作区里看得到的不算
+        if rtype in CLOSE_TYPES and rec["ref"] not in {r["id"] for r in open_items(load_committed(root) + pending)}:
+            raise OpsError(f"{rec['ref']} 不是还开着的线上待办或暂缓（只认发布分支上已提交的和队列里的）")
         if rec["source"]:  # 由工单转来：同一张工单已经记过就沿用，不重复追加
             same = next((r for r in everything if r.get("source") == rec["source"]), None)
             if same:
@@ -296,49 +332,77 @@ def cmd_add(args) -> dict:
             "next": "在发布分支上、工作区干净、并且确认没有会话在构建时，运行 ops.py flush 提交进 OPS.md"}
 
 
-def atomic_write(p: Path, data: bytes) -> None:
-    fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=f".{p.name}.", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "wb") as fh:
-            fh.write(data)
-        os.replace(tmp, p)
-    finally:
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(tmp)
+def atomic_write(p: Path, data: bytes, tmp_dir: Path | None = None) -> None:
+    """原子替换：临时文件放在 tmp_dir（git 目录里，进程被强杀也不会在工作区留下未跟踪的文件）；
+    跨文件系统替换不了时才退回到目标所在的目录。"""
+    for d in ([tmp_dir] if tmp_dir else []) + [p.parent]:
+        d.mkdir(parents=True, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(dir=d, prefix=f".{p.name}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+            os.replace(tmp, p)
+            return
+        except OSError as e:
+            if e.errno != 18 or d == p.parent:  # 18 = EXDEV：跨文件系统
+                raise
+        finally:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(tmp)
+
+
+OLD_HEADER = "| " + " | ".join(COLUMNS[:-1]) + " |"
+NEW_HEADER = "| " + " | ".join(COLUMNS) + " |"
+
+
+def upgrade_header(text: str, nl: str) -> str:
+    """0.3.0 的 12 列表头换成 13 列（加「来源」），只改表头和分隔线这两行，历史记录行一字不改。"""
+    lines = text.split(nl)
+    for i, ln in enumerate(lines[:-1]):
+        if ln.strip() == OLD_HEADER and set(lines[i + 1].strip()) <= set("|-: "):
+            lines[i], lines[i + 1] = NEW_HEADER, "|" + "---|" * len(COLUMNS)
+            break
+    return nl.join(lines)
 
 
 def cmd_flush(args) -> dict:
     root = Path(args.project_root).resolve() if args.project_root else project_root(Path.cwd())
     q = queue_dir(root)
-    with locked(q.parent):
-        recs, pending, _ = load_all(root)
+    with locked(common_dir(root) / "bmadx"):
+        warns: list[str] = []
+        pending = read_queue(q, warns)
         if not pending:
-            return {"ok": True, "flushed": 0}
-        committed = {r["id"]: r for r in recs}
-        done = [r for r in pending if r["id"] in committed and same_record(r, committed[r["id"]])]
-        clash = [r["id"] for r in pending if r["id"] in committed and r not in done]
-        if clash:
-            raise OpsError(f"编号 {'、'.join(clash)} 已经在 OPS.md 里，但内容不同（可能是两台机器撞号）："
-                           "记录留在队列里，请人工核对", 1)
-        for r in done:  # 上次已经提交、只是没来得及清队列
-            (q / f"{r['id']}.json").unlink(missing_ok=True)
-        pending = [r for r in pending if r not in done]
-        if not pending:
-            return {"ok": True, "flushed": 0, "already_recorded": [r["id"] for r in done]}
+            return {"ok": True, "flushed": 0, "warnings": warns}
+        # 先做全部检查，再碰队列：不在发布分支、工作区不干净时，队列一条都不动
         branch = git(root, "symbolic-ref", "-q", "--short", "HEAD").stdout.strip()
         rb = release_branch(root)
         if not rb or branch != rb:
             raise OpsError(f"当前在 {branch or '游离 HEAD'}，不是发布分支 {rb or '（main / master 都没有）'}："
                            f"{len(pending)} 条记录留在队列里，切到发布分支后再 flush", 2)
-        gd = git(root, "rev-parse", "--git-dir", check=True).stdout.strip()
-        if (Path(gd) if Path(gd).is_absolute() else root / gd).joinpath("index.lock").exists():
+        gd = Path(git(root, "rev-parse", "--absolute-git-dir", check=True).stdout.strip())
+        if (gd / "index.lock").exists():
             raise OpsError("git 正在被别的操作占用（index.lock）：记录留在队列里，稍后再 flush", 2)
         if git(root, "status", "--porcelain", check=True).stdout.strip():
             raise OpsError("工作区有未提交的改动（可能有构建正在进行）：记录留在队列里，工作区干净后再 flush", 2)
         p = root / OPS_FILE
         if p.is_symlink() or (p.exists() and not p.is_file()):
             raise OpsError(f"{OPS_FILE} 是符号链接或不是普通文件，不写入：记录留在队列里", 2)
-        ids = [r["id"] for r in sorted(pending, key=lambda r: (r["time"], r.get("seq", 0), r["id"]))]
+        committed = {r["id"]: r for r in load_committed(root)}
+        done = [r for r in pending if r["id"] in committed and same_record(r, committed[r["id"]])]
+        clash = [r["id"] for r in pending if r["id"] in committed and r not in done]
+        if clash:
+            raise OpsError(f"编号 {'、'.join(clash)} 已经在发布分支的 OPS.md 里，但内容不同（可能是两台机器撞号）："
+                           "队列和文件都没动，请人工核对", 1)
+        todo = [r for r in pending if r not in done]
+        opens = {r["id"] for r in open_items(list(committed.values()) + [r for r in todo if r["type"] not in CLOSE_TYPES])}
+        orphan = [r["id"] for r in todo if r["type"] in CLOSE_TYPES and r["ref"] not in opens]
+        if orphan:
+            raise OpsError(f"{'、'.join(orphan)} 要关闭的待办不在发布分支上、也不在队列里：队列没动，请人工核对", 1)
+        for r in done:  # 上次已经提交、只是没来得及清队列
+            (q / f"{r['id']}.json").unlink(missing_ok=True)
+        if not todo:
+            return {"ok": True, "flushed": 0, "already_recorded": [r["id"] for r in done], "warnings": warns}
+        ids = [r["id"] for r in sorted(todo, key=lambda r: (r["time"], r.get("seq", 0), r["id"]))]
         msg = args.message or f"chore(ops): 记录线上 {'、'.join(ids[:3])}{' 等' if len(ids) > 3 else ''}"
         if find_secret({"message": msg}):
             raise OpsError("提交说明里像是密钥、密码或令牌的真实值", 1)
@@ -346,12 +410,13 @@ def cmd_flush(args) -> dict:
         bom = old is not None and old.startswith(b"\xef\xbb\xbf")
         text = (old[3:] if bom else old).decode("utf-8") if old is not None else HEADER
         nl = "\r\n" if "\r\n" in text else "\n"
+        text = upgrade_header(text, nl)
         if text and not text.endswith(("\n", "\r\n")):
             text += nl
-        by_id = {r["id"]: r for r in pending}
+        by_id = {r["id"]: r for r in todo}
         text += "".join(to_row(by_id[i]) + nl for i in ids)
         try:
-            atomic_write(p, (b"\xef\xbb\xbf" if bom else b"") + text.encode("utf-8"))
+            atomic_write(p, (b"\xef\xbb\xbf" if bom else b"") + text.encode("utf-8"), gd / "bmadx-tmp")
             git(root, "add", "--", OPS_FILE, check=True)
             git(root, "commit", "-q", "-m", msg, "--", OPS_FILE, check=True)
         except (OpsError, OSError) as e:
@@ -360,19 +425,25 @@ def cmd_flush(args) -> dict:
                 if old is None:
                     p.unlink(missing_ok=True)
                 else:
-                    atomic_write(p, old)
+                    atomic_write(p, old, gd / "bmadx-tmp")
             except OSError as oe:
                 problems.append(f"恢复 {OPS_FILE} 失败（{oe}）")
-            with contextlib.suppress(OpsError):
+            try:
                 if git(root, "reset", "-q", "--", OPS_FILE).returncode != 0:
                     problems.append(f"取消暂存 {OPS_FILE} 失败")
+            except OpsError as re_err:
+                problems.append(f"取消暂存 {OPS_FILE} 失败（{re_err}）")
             how = "；" + "；".join(problems) + "，请人工处理" if problems else "，已恢复原样"
             raise OpsError(f"提交 OPS.md 失败{how}，记录留在队列里：{e}", 2) from e
+        landed = {r["id"] for r in load_committed(root)}
+        missing = [i for i in ids if i not in landed]
+        if missing:  # 提交里找不到的不清队列
+            raise OpsError(f"提交后在发布分支的 OPS.md 里找不到 {'、'.join(missing)}：队列保留，请人工核对", 2)
         for rid in ids:
             (q / f"{rid}.json").unlink(missing_ok=True)
         sha = git(root, "rev-parse", "--short", "HEAD").stdout.strip()
     return {"ok": True, "flushed": len(ids), "ids": ids, "commit": sha,
-            "already_recorded": [r["id"] for r in done]}
+            "already_recorded": [r["id"] for r in done], "warnings": warns}
 
 
 def cmd_list(args) -> dict:
