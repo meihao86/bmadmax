@@ -8,7 +8,8 @@
   scan  [--initiative <名称>]   只读扫描，向 stdout 输出一个 JSON
   write --block <文件|->         把看板正文写进 kanban.md 的 AUTO 区，手写区原样保留
   release-plan [--since <起点>]  按日期定版：列出还没定版的日子（只读）
-  release-apply --plan <文件|->  按日期定版：按确认过的计划打标签、提交 CHANGELOG.md（不推送）
+  release-apply --plan <文件|->  按日期定版：按确认过的计划打标签、提交 CHANGELOG.md（不推送）；
+                                 --resume 接着做上一次没做完的
 
 项目根目录取 --project-root，否则从当前目录向上找第一个含 _bmad/ 的文件夹；git 链接工作树里没有
 _bmad/ 时，根目录是工作树自己，_bmad/ 用主检出目录的。
@@ -354,9 +355,15 @@ def cmd_release(args) -> None:
         if args.cmd == "release-plan":
             out = release_plan(root, cfg["output_folder"], cfg["version_scheme"], args.since or "")
         else:
-            raw = sys.stdin.read() if args.plan == "-" else Path(args.plan).read_text(encoding="utf-8-sig")
-            out = release_apply(root, cfg["output_folder"], cfg["version_scheme"], json.loads(raw))
-    except (ReleaseError, json.JSONDecodeError, KeyError, OSError) as e:
+            if args.resume:
+                plan = None
+            elif args.plan:
+                raw = sys.stdin.read() if args.plan == "-" else Path(args.plan).read_text(encoding="utf-8-sig")
+                plan = json.loads(raw)
+            else:
+                raise ReleaseError("要么给 --plan，要么用 --resume 接着做上一次没做完的定版")
+            out = release_apply(root, cfg["output_folder"], cfg["version_scheme"], plan)
+    except (ReleaseError, json.JSONDecodeError, KeyError, OSError, TypeError, ValueError, AttributeError) as e:
         code = e.code if isinstance(e, ReleaseError) else 1
         print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
         sys.exit(code)
@@ -375,7 +382,8 @@ def main() -> None:
     rp = sub.add_parser("release-plan", help="按日期定版：列出还没定版的日子和每天的提交（只读）")
     rp.add_argument("--since", help="第一次定版的起点：YYYY-MM-DD 或提交号")
     ra = sub.add_parser("release-apply", help="按日期定版：按确认过的计划打标签、写并提交 CHANGELOG.md")
-    ra.add_argument("--plan", required=True, help="计划 JSON 所在文件，- 表示从 stdin 读")
+    ra.add_argument("--plan", help="计划 JSON 所在文件，- 表示从 stdin 读")
+    ra.add_argument("--resume", action="store_true", help="用进度文件里确认过的内容，接着做上一次没做完的定版")
     args = ap.parse_args()
     {"scan": cmd_scan, "write": cmd_write, "release-plan": cmd_release, "release-apply": cmd_release}[args.cmd](args)
 
