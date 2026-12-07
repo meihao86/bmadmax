@@ -59,8 +59,8 @@ npx skills add meihao86/bmadmax/skills/bmadx/bmadx-install --list
 | 你说 | AI 做什么 |
 |---|---|
 | 专项 / 复盘 / 暂缓 / 待办池 | 对应 BMad 的 initiative / retrospective / deferred / backlog |
-| 记暂缓：…… | 追加到当前专项的 `deferred-work.md` |
-| 记待办：…… | 交给 Sofia（bmad-agent-po）写成 `backlog/` 里的一张工单 |
+| 记暂缓：…… | 开发的事追加到当前专项的 `deferred-work.md`；线上的事记成线上暂缓 |
+| 记待办：…… | 开发的事交给 Sofia（bmad-agent-po）写成 `backlog/` 里的一张工单；线上的事记成线上待办 |
 | 改代码 | 走 `bmad-build`，由它写 plan、记决定和暂缓；小修小补可以直接改。没走流程的提交会被看板列为「流程外改动」 |
 | 跳过 / 你来定 | AI 替你做的选择（含无人值守时），连同考虑过的选项和理由，记进项目记忆；看板「资料索引」单列「AI 代做的决定」 |
 | 记住：…… | 追加到项目记忆 `_bmad-output/.memlog.md`（BMad 的只追加日志格式），Claude Code、Codex、OpenCode、Antigravity 都能读写；线上的事实改记线上记录 |

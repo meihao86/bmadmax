@@ -7,6 +7,7 @@
 | 字段 | 含义 |
 |---|---|
 | `project_name` / `active_initiative` | 来自 BMad 配置；`active_initiative` 是个人设置，可能为空 |
+| `filter` | 带 `--initiative` 时选中的专项，写成相对产出目录的路径（如 `program-x/tickets/initiative-a`）；名字对应多个专项时脚本报错，要改写成这种路径。不带时为 null |
 | `initiatives[]` | 工单容器，每个一项，active 的排第一，其余按路径排（子容器紧跟在上级后面）。顶层是 `output_folder` 下的 `program-*`（BMad 7 新增）、`initiative-*` 和独立的 `epic-*`（BMad 7 起可以不挂在 initiative 下）；program 和父 initiative 的子 initiative 在它们的 `tickets/initiative-*` 里，也各占一项。每项带 `folder`、`path`、`kind`（program / initiative / epic）、`title`、`status`、`parent`（frontmatter 的 parent，没有时是上级容器的文件夹名）、`active`、`board`、`items`；上级容器的 `items` 不含子容器里的文件 |
 | `unassigned` | 不属于任何容器的内容：`backlog/` 工单，以及 `output_folder` 根目录的文件（没设 initiative 时写进去的，比如 BMad 7.2 没有当前专项时的头脑风暴、调研、brief） |
 | `pitfalls` | 项目根目录 `AGENTS.md`（或 `CLAUDE.md`）里标题含 pitfall 的段落，`bmad-project-context` 维护。放进第二部分「注意事项」，只给条数和链接，不展开 |
@@ -138,8 +139,8 @@
 
 | 字段 | 含义 |
 |---|---|
-| `file` | `OPS.md`；还没有时为 null |
-| `count` / `pending` | `OPS.md` 里的记录条数；队列里还没提交的条数 |
+| `file` | `OPS.md`：工作区里有这个文件，或发布分支上已经有记录时；都没有时为 null |
+| `count` / `pending` | 已提交的记录条数（工作区和发布分支上的 OPS.md 合并去重）；本项目队列里还没提交的条数 |
 | `envs` | 各环境当前的版本：按时间最后一条结果为成功的「上线」或「回退」。带 `version`、`since`、`type`、`id`、`line`、`queued` |
 | `not_deployed` | 各环境比当前版本新、已经打了 tag 却还没上线的版本（同一种版本方案里比较） |
 | `open` | 还开着的线上待办（没被「完成」「放弃」关闭）：`overdue` 为 true 表示到期时间已过；`queued` 表示还在队列里；带 `line` 和 `source`（由哪张工单转来） |

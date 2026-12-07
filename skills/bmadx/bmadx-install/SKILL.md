@@ -51,18 +51,18 @@ npx skills add https://github.com/bmad-code-org/BMAD-METHOD/tree/c978bf8542c3f13
 bmadx 是一个 BMad 模块：模块记录 `bmod-bmadx`（BMad 靠它识别模块、检查更新、在帮助里推荐），加上 bmadx-kanban 和 bmadx-release 两个技能。下面三条命令分别执行：
 
 ```bash
-npx skills add meihao86/bmadmax/skills/bmadx/bmod-bmadx --agent claude-code codex antigravity opencode --copy -y
+npx skills add https://github.com/meihao86/bmadmax/tree/v0.3.1/skills/bmadx/bmod-bmadx --agent claude-code codex antigravity opencode --copy -y
 ```
 
 ```bash
-npx skills add meihao86/bmadmax/skills/bmadx/bmadx-kanban --agent claude-code codex antigravity opencode --copy -y
+npx skills add https://github.com/meihao86/bmadmax/tree/v0.3.1/skills/bmadx/bmadx-kanban --agent claude-code codex antigravity opencode --copy -y
 ```
 
 ```bash
-npx skills add meihao86/bmadmax/skills/bmadx/bmadx-release --agent claude-code codex antigravity opencode --copy -y
+npx skills add https://github.com/meihao86/bmadmax/tree/v0.3.1/skills/bmadx/bmadx-release --agent claude-code codex antigravity opencode --copy -y
 ```
 
-成功的判断同第 2 步（每条 `Installed 1 skill`，或已安装）。路径必须指到技能这一层：指到 `skills/bmadx` 会把 bmadx-install 也装进项目。三者要装进同一个目录：bmadx-release 会调用旁边 bmadx-kanban 的脚本。
+三条都按版本标签 `v0.3.1` 安装，和本技能是同一个版本，不装会变动的 main。成功的判断同第 2 步（每条 `Installed 1 skill`，或已安装）；装完核对两处技能目录里 `bmod-bmadx/bmod.toml` 的版本都是 `0.3.1`。路径必须指到技能这一层：指到 `skills/bmadx` 会把 bmadx-install 也装进项目。三者要装进同一个目录：bmadx-release 会调用旁边 bmadx-kanban 的脚本。
 
 项目里还装着改名前的 `bmad-max-kanban`、`bmad-max-release` 时不要自己删：第 6 步的 bmad setup 会按模块的 `retired.toml` 认出它们，问用户后再删。
 
@@ -115,7 +115,7 @@ BMad 构建时有一步「Matrix Test Audit」：plan 里 I/O 与边界情况表
 
 ```toml
 persistent_facts = [
-  "[bmadx] Test scope. If the global instructions you have loaded contain a section on writing tests (titled 测试编写), follow it; it replaces the defaults in this entry. Defaults: (1) Write tests only for behavior whose failure causes real damage: security and permissions, data writes and deletes, money and quotas, content sent outward (channel messages, alerts, external APIs), and database migrations. Layout, wording, display formatting and the behavior of third-party libraries get no tests of their own. (2) The plan's I/O & Edge-Case Matrix lists only cases inside that scope; write every other case into Boundaries & Constraints or Acceptance Criteria instead, not into the matrix. Every matrix row still needs a covering test that ran and passed, exactly as the Matrix Test Audit requires; several rows that exercise one function may share one test. (3) Test each behavior once, at the lowest layer that can see it: unit tests for pure logic, database tests only when the database is the point, browser checks only for pages loading and the main flow working. (4) A fix gets one test that catches it, merged into an existing test when it fits. (5) When a change removes or replaces a feature, delete or update the tests that covered it in the same change. (6) Keep the full test suite under 10 minutes; when it is slower, look at the 20 slowest tests first.",
+  "[bmadx] Test scope. If the global instructions you have loaded contain a section on writing tests (titled 测试编写), follow it; it replaces the defaults in this entry. Defaults: (1) Write tests only for behavior whose failure causes real damage: security and permissions, data writes and deletes, money and quotas, content sent outward (channel messages, alerts, external APIs), and database migrations. Layout, wording, display formatting and the behavior of third-party libraries get no tests of their own. (2) The plan's I/O & Edge-Case Matrix lists only cases inside that scope; write every other case into Boundaries & Constraints or Acceptance Criteria instead, not into the matrix. Every matrix row still needs a covering test that ran and passed, exactly as the Matrix Test Audit requires; several rows that exercise one function may share one test. This applies when writing a new plan; never drop rows from the matrix of a plan that was already approved. Put an out-of-scope case under Boundaries & Constraints when it is a rule, under Acceptance Criteria only when it is a system-level behavior, and otherwise as a manual check under Verification. (3) Test each behavior once, at the lowest layer that can see it: unit tests for pure logic, database tests only when the database is the point, browser checks only for pages loading and the main flow working. (4) A fix gets one test that catches it, merged into an existing test when it fits. (5) When a change removes or replaces a feature, delete or update the tests that covered it in the same change. (6) Keep the full test suite under 10 minutes; when it is slower, look at the 20 slowest tests first.",
 ]
 ```
 
@@ -130,7 +130,7 @@ persistent_facts = [
 - `thorough_lenses` 里 `id = "verification-gap"` 的审查：只在 thorough 评审时运行。
 
 ```text
-Test scope (bmadx): if the global instructions you have loaded contain a section on writing tests (titled 测试编写), judge tests against it; otherwise use these defaults: tests belong only on behavior whose failure causes real damage (security and permissions, data writes and deletes, money and quotas, content sent outward, database migrations); each behavior is tested once, at the lowest layer that can see it; and tests of removed or replaced code are deleted in the same change. Besides missing tests, also report tests this change should merge or delete: tests that duplicate another test of the same behavior, tests at a higher layer than needed, tests outside that scope that this change added, and tests that still exercise code this change deleted or replaced. Only report tests this change added or touched, or tests of code this change deleted or replaced. Use the same output format and evidence rules as your other findings (for a verification-gap review, the stale-verification or broken-verification shape when it fits). For each one, name the test and say whether to merge it (and into which test) or delete it.
+Test scope (bmadx): if the global instructions you have loaded contain a section on writing tests (titled 测试编写), judge tests against it (when you cannot see it, read that section from the first of ~/.claude/CLAUDE.md, ~/.codex/AGENTS.md or ~/.gemini/GEMINI.md that exists); otherwise use these defaults: tests belong only on behavior whose failure causes real damage (security and permissions, data writes and deletes, money and quotas, content sent outward, database migrations); each behavior is tested once, at the lowest layer that can see it; and tests of removed or replaced code are deleted in the same change. Besides missing tests, also report tests this change should merge or delete: tests that duplicate another test of the same behavior, tests at a higher layer than needed, tests outside that scope that this change added, and tests that still exercise code this change deleted or replaced. Only report tests this change added or touched, or tests of code this change deleted or replaced. Use the same output format and evidence rules as your other findings (for a verification-gap review, the stale-verification or broken-verification shape when it fits). For each one, name the test and say whether to merge it (and into which test) or delete it.
 ```
 
 BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项：
@@ -179,6 +179,8 @@ BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项�
 - `CLAUDE.md`：不存在就新建，内容只有一行 `@AGENTS.md`；已存在但没有单独一行 `@AGENTS.md` 时，在文件开头加上这一行，其余内容不动；已有这一行就不改。
 - 不要把区块写进 `CLAUDE.md`；`CLAUDE.md` 里已经有 `bmadx:glossary` 或改名前的 `bmad-max:glossary` 区块时，删掉这个区块（含标记），并在汇报里说明。删除前按 `AGENTS.md` 的规则校验标记：两个标记各出现一次且开始标记在前才删；只有一个、重复或顺序颠倒时不改 `CLAUDE.md`，在汇报里说明，请用户先整理。
 
+术语区块里 BMad 版本那一条按第 2 步之后实际读到的版本写：两处技能目录（`.claude/skills`、`.agents/skills`）里 core-tools、method 的版本全是 7.2.0，就写下面区块里那一条「本项目的 BMad 固定为 v7.2.0……」；有任何一处不是（比如用户这次不升级，或两处版本不一致），改写成「本项目的 BMad 是 <各处实际版本>，不是 bmadx 核对过的 7.2.0；看板和完成钩子可能不准，升级前重跑 `/bmadx-install`」，并在汇报里说明。
+
 区块内容：
 
 ```markdown
@@ -196,20 +198,26 @@ BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项�
 - 用户问「之前记过什么」，或需要了解项目背景时，先读项目记忆。
 - 「看待办 / 看板」：运行 bmadx-kanban。
 - 线上记录：线上的事记在项目根目录的 `OPS.md`，用 `uv run _bmad/bmadx/scripts/ops.py`，不要手改这个文件。
-  - 「线上：……」「记线上：……」，或你做完、看到了一次上线、回退、线上设置改动、服务器操作：运行 `ops.py add --type <上线|回退|设置|服务器> --env <环境> --object <对象> --content <版本号 / 改前 → 改后 / 做了什么> --reason <原因> --approved <谁批准> --rollback <怎么回退> --result <成功|失败>`。原因必填；缺的字段问用户，不要编。
+  - 「线上：……」「记线上：……」，或你做完、看到了一次上线、回退、线上设置改动、服务器操作：运行 `ops.py add --type <类型> ...`。各类型的必填参数：
+    - 上线：`--env --content <版本号> --reason --approved --rollback <怎么回退> --result <成功|失败>`
+    - 回退：`--env --content <回到的版本> --reason --approved --result`
+    - 设置：`--env --object <设置项> --content <改前 → 改后> --reason --approved --rollback --result`
+    - 服务器：`--env --object --content <做了什么> --reason --approved --result`
+    - 缺的字段问用户，不要编；事情发生在过去时加 `--time "YYYY-MM-DD HH:MM"`。
   - 只是看到的线上情况（比如「prod 延迟升高」），没有改动：用 `--type 观察 --env … --content … --reason <在哪看到的>`，不要编批准人和结果。
   - 还没做的线上的事用 `--type 待办 --content … --reason … --due <到期时间，定不了写「未定」>`，决定先不做的用 `--type 暂缓 --due <什么情况下重新考虑>`；做完或放弃时用 `--type 完成 --ref <编号> --result …` 或 `--type 放弃 --ref <编号> --reason …` 关掉。
   - `add` 只把记录放进队列（`.git/bmadx/ops-pending/`），不改工作区。在发布分支（main）上、工作区干净、并且用户确认没有会话在构建时，运行 `ops.py flush` 把队列提交进 `OPS.md`（只提交这一个文件，不推送）。条件不满足时告诉用户记录已经留在队列里，稍后再提交。
-  - 改线上设置不是开发任务：不建工单、不写 plan，也不改 CHANGELOG、memlog 和文档。只有「默认值也该改进代码」时，才另外建一张工单改仓库，工单里写明线上记录的编号。
+  - 改线上设置不是开发任务：不建工单、不写 plan，也不改 CHANGELOG、memlog 和文档。同一件事里需要改仓库文件的部分（比如默认值、部署脚本、仓库里的配置文件），另外建一张工单，工单里写明线上记录的编号。
   - 文档里不抄线上设置的值和线上版本号，要写就写「见 OPS.md」。
   - 不写密钥、密码、令牌的真实值，只写「已轮换」「改成环境变量 XXX」这类说法。
-- 「把工单 X 转成线上记录」：先向用户确认转换，以及工单之后标为 dropped。改动还没执行的记成 `待办`；已经执行的，请用户给出改前改后、批准人和结果，记成对应类型的事件，没有证据不要记成事件。都带上 `--source <工单编号>`（同一张工单记过就沿用那一条，不会重复）。然后请 Sofia 把工单标为 dropped，Notes 写 `Dropped: 转为线上记录 <编号>`。
+- 「把工单 X 转成线上记录」：先向用户确认转换，以及工单之后标为 dropped。改动还没执行的记成 `待办`（到期时间问用户，定不了写「未定」）；已经执行的，请用户给出改前改后、批准人和结果，记成对应类型的事件，没有证据不要记成事件。都带上 `--source <专项文件夹>/<工单编号>`（如 `initiative-checkout/1.2`，只写编号会被拒：不同专项里同号的工单会混；同一张工单记过就沿用那一条，不会重复）。确认记录已经进了队列，再请 Sofia 把工单标为 dropped，Notes 写 `Dropped: 转为线上记录 <编号>`。
 - 推送、发版、上线、回退都由用户触发，步骤由脚本执行：
   - 推送和对外发版（如 GitHub Release）：先列出要推的提交和标签，用户确认后再执行；推送后核对远端的标签指向预期的提交。
   - 上线：只用本项目 AGENTS.md 里写的上线命令或脚本，不现敲命令。docker 部署用版本号做镜像标签（不用 latest），上线前记下当前镜像；脚本部署每个版本一个目录、用符号链接切换。上线前确认标签已推送；上线后检查关键功能和日志，然后用 `ops.py add --type 上线` 记一条，结果写成功或失败。
   - 回退：只用 AGENTS.md 里预先写好的回退命令；改了数据库结构的版本，上线前必须先备份。回退后记一条 `--type 回退`。
   - 本项目 AGENTS.md 还没写上线或回退命令时，先提醒用户补上，不要自己猜。
 - 「定版」：请用户输入 `/bmadx-release`（定版必须用户亲自触发）。
+- 以 `[bmadx]` 开头的定制条目（`_bmad/custom/*.toml` 里的 `persistent_facts`）由 bmadx-install 维护，重装时会被替换：项目自己的条目不要用这个前缀。
 - 本项目的 BMad 固定为 v7.2.0（提交 `c978bf8`），由 bmadx 核对过。`bmad setup` 或 `bmad` 提示有新版本时不要升级：等 bmadx 发布核对过新版本的版本后，重跑 `/bmadx-install` 升级。
 - 对话和文档正文用中文，但写进 BMad 文件的字段名、状态值和行前缀（如 `status: built`、`refined: false`、`Open question:`、`Decision:`）保持英文原文：BMad 和看板的脚本按英文解析。
 <!-- /bmadx:glossary -->
@@ -226,7 +234,7 @@ BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项�
 - setup 会问 bmadx 的「版本方案」（`version_scheme`）：项目按语义化版本（如 v1.2.3）定版答 `semver`，按日期（如 v26.12.05，同一天第二版 v26.12.05.1）定版答 `date`。仓库里已有版本标签时，看标签推荐对应的方案。只接受这两个值。
 - setup 提示 BMad 有新版本时不要更新：BMad 固定在第 2 步的版本。setup 的修复步骤里如果有更新技能（`npx skills update`）这一项，跳过它，只做配置和脚本的修复；其余修复照常做。
 - 完成后按第 2 步的方法重新读 core-tools 和 method 的版本，汇报和版本提醒以这次读到的为准；并确认 `_bmad/bmadx/scripts/memlog.py`（「记住」要用）和 `ops.py`（线上记录要用）已装上。
-- 两处技能目录（`.claude/skills`、`.agents/skills`）里 core-tools、method 的版本都是 7.2.0 时，术语区块里「本项目的 BMad 固定为 v7.2.0」那一条保持不变；任何一处不是时，把这一条改成「本项目的 BMad 是 <实际版本>，不是 bmadx 核对过的 7.2.0；看板和完成钩子可能不准，升级前重跑 `/bmadx-install`」，并在汇报里说明。
+- setup 之后再核对一次两处技能目录（`.claude/skills`、`.agents/skills`）里 core-tools、method 的版本，和第 5 步写术语区块时用的不一样时，按第 5 步的规则改写那一条，并在汇报里说明。
 
 ## 7. 建立项目规则（可选）
 

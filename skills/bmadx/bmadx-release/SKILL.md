@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 - **只在用户亲自触发、且有人在场时运行**：无人值守时不运行，说明原因后结束。
 - **前置依赖**：`uv`、git 仓库，以及装在本技能旁边（同级文件夹）的看板脚本 `{skill-root}/../bmadx-kanban/scripts/kanban.py`（`{skill-root}` 是本技能所在文件夹）。缺任何一项就如实说明并停下；缺看板脚本时请用户重跑 `/bmadx-install`。
-- **确认之前不改受版本管理的文件**：第 1 到 5 步（日期定版是 D1 到 D4）只读，只会刷新被忽略的 `kanban.md`；用户明确同意后才写入、提交、打 tag。
+- **确认之前不改受版本管理的文件**：第 1 到 5 步（日期定版是 D1 到 D4）只读，只会刷新被忽略的 `kanban.md`；用户明确同意后才写入、提交、打 tag。唯一的例外是线上记录：用户单独同意时，可以先用 `ops.py flush` 提交队列里的线上记录（只提交 OPS.md），然后重新开始。
 - **不 push、不建 GitHub Release**：最后给出命令，由用户决定。
 - **如实**：changelog 的每一条都要对应扫描结果里的一个 plan 或提交，或者 `## [Unreleased]` 里用户手写的内容；不编造，不漏报破坏性变更。
 - **已发布的版本段落永远不改**：CHANGELOG.md 里已有的版本段落一个字都不动。
@@ -33,6 +33,7 @@ uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" scan
 
 - 有 `error`：原样转述，停下。`warnings` 不为空时告诉用户。
 - `version_scheme` 是 `date`：转到「日期定版」一节。
+- 扫描结果里 `ops.pending` 大于 0：线上记录队列里还有没提交的记录。先请用户确认现在没有会话在构建，再问要不要先提交：同意就运行 `uv run _bmad/bmadx/scripts/ops.py flush`，然后从第 1 步重新开始；不同意就照常往下走，在汇报里提醒。
 - `on_release_branch` 为 false：待发布是按发布分支 `release_branch` 算的，当前分支 `current_branch` 不是它。请用户先切到发布分支再运行，停下。
 - `count` 为 0 且 `breaking` 为空：再看 `merge_changes` 和 CHANGELOG.md 的 `## [Unreleased]` 段落有没有用户手写的内容。有任何一样就继续（这时 `suggested_version` 为空，请用户定版本号）；都没有才告诉用户上次发版以来没有可发布的改动，停下。
 - `first_release` 为 true：这是首次发版，范围是整个提交历史。条目很多时，问用户是全部列出，还是从某个提交开始算，或者只写一条「首个版本」。
@@ -130,11 +131,13 @@ uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" release-plan
 ```
 
 输出是一个 JSON：
+- 错误说「还有一次没做完的定版」：告诉用户，按 D5 的说明运行 `release-apply --resume` 接着做完，再从 D1 重新来。
 - `ok` 为 false：原样转述 `error`，停下。退出码 1 是参数或设置不对（比如版本方案不是 date、起点不存在）；退出码 2 是现在不安全：不在发布分支、工作区不干净、git 被占用、提交日期前后交错、起点不在主线上、本地或远端已有同名标签。
 - 错误说要指定起点（项目还没有任何日期标签，或上一个日期标签不在主线上）：问用户从哪里开始算，然后加 `--since` 重跑。`--since YYYY-MM-DD` 从这一天算起（含这一天）；`--since <提交号>` 从这个提交之后算起（不含它），提交必须在发布分支的主线上。
-- `ops_pending` 大于 0：线上记录队列里还有没提交的记录。问用户要不要先提交：同意就运行 `uv run _bmad/bmadx/scripts/ops.py flush`（它只提交 OPS.md），然后从 D2 重新生成计划；不同意就照常往下走，在汇报里提醒。
 - `days` 为空：上次定版以来没有可定版的改动，告诉用户，停下。
-- `active_plans` 不为空：这些 plan 正在构建（`in-progress`、`in-review`）。列给用户，问他确认现在没有会话在构建；没确认不往下走。
+- 先问构建：`active_plans` 不为空时列给用户（这些 plan 正在构建：`in-progress`、`in-review`）；为空也问一句「现在有没有别的会话或工作树在构建」，因为脚本看不到别的工作树里还没写 plan 的会话。没确认没有构建就不往下走。
+- 再问线上记录：`ops_pending` 大于 0 时，线上记录队列里还有没提交的记录。问用户要不要先提交：同意就运行 `uv run _bmad/bmadx/scripts/ops.py flush`（它只提交 OPS.md），然后从 D2 重新生成计划；不同意就照常往下走，在汇报里提醒。
+- `remote_checked` 为 false（没有远端，或连不上、没能核对远端的标签）：确认单里写明「远端标签没核对」。
 - `warnings` 不为空时告诉用户（比如连不上远端，没能核对远端的标签：这时确认单要写明「远端标签没核对」）。
 
 ### D3. 起草每天的版本说明
@@ -160,9 +163,15 @@ PLAN
 ```
 
 - 脚本会先重新算一遍计划，和你交的逐项比对（日期、标签名、指向的提交），并重新核对本地和远端的标签。不要改计划里的 `days`、`token`、`since`，只加 `notes`。
-- 成功：输出 `tags`（标签 → 提交）、`changelog_commit`、远端名 `remote` 和推送命令 `push`（没有远端时为空）。
+- 成功：输出 `tags`（标签 → 提交）、`changelog_commit`、远端名 `remote`、推送命令 `push`（用完整的分支和标签引用，`--atomic` 一次推完；没有远端时为空）和 `warnings`（比如这次没能核对远端的标签）。
 - 错误说计划之后发布分支、标签或计划内容变了：从 D2 重新来，不要拿旧计划去定。
-- 中途失败（比如提交钩子拒绝、磁盘错误）：已打的标签保留，`CHANGELOG.md` 已恢复原样（恢复不了时错误里会写明，要人工处理），进度存在 `.git/bmadx/release-state.json`。告诉用户原因；问题解决后，在同一个分支上用同一份计划重跑 `release-apply`：脚本会重做前置检查，只补没做完的步骤，也认得「提交已完成、进度还没记下」的情况。还有一次没做完的定版时，新的计划会被拒绝。不要手动删标签或 `reset --hard`。
+- 中途失败（比如提交钩子拒绝、磁盘错误）：已打的标签保留，`CHANGELOG.md` 已恢复原样（恢复不了时错误里会写明，要人工处理），确认过的内容和进度存在 `.git/bmadx/release-state.json`。告诉用户原因；问题解决后，在同一个分支上运行：
+
+```bash
+uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" release-apply --resume
+```
+
+  脚本用进度文件里确认过的内容接着做：重做前置检查，重查剩下的标签在远端有没有被占用，只补没做完的步骤；认「定版提交已经完成」时会比对提交里 CHANGELOG 的实际内容。还有没做完的定版时，生成新计划和换一份计划执行都会被拒绝。不要手动删标签、删进度文件或 `reset --hard`。
 
 ### D6. 再刷新一次看板
 
