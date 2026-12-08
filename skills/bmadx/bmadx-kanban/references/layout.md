@@ -8,9 +8,9 @@
 - 某一节或其中某个小节（如「阻塞」）没有内容，就省略它，不写「无」。全部为空时只写概览和一句「暂无待办」。
 - 「专项」指 `initiatives[]` 里的每一项：program、initiative 或独立的 epic（看 `kind`）。多个专项时，第一到第四部分都按专项分小节（`### initiative-xxx`，program 和独立 epic 同样用文件夹名），顺序与概览表一致；`done` 或 `dropped` 的专项在第一、二部分不展开，但第三部分的暂缓和第四部分的复盘遗留照样列出（专项结束不等于遗留落实了）。概览里，子 initiative 缩进列在它的 program 或父 initiative 下面（按 `parent` 对应），按 `tickets.py` 给出的构建顺序排列。
 - 概览里进度类各格的写法：`board.error` 或 `parent: true` 的专项（program 和父 initiative）写 `–`，`error` 的原因写进扫描提示；有 `approximate` 时数字照填，在 initiative 名后加「（近似）」。
-- 第五、六、七部分不计入概览表。
+- 第五到第八部分不计入概览表。
 - 未修的 `Patch` 评审项缩进列在对应工单下面（通常在「已构建待验收」里），提醒验收前处理。
-- 第二到第四部分（以及第一部分的线上待办）每条以来源标签开头，写法见下文「来源标签」，例如 `- 【PRD】是否需要发票功能？ · [prd-checkout.md:14](…)`。
+- 第二到第四部分（以及第一部分的测试环境待办）每条以来源标签开头，写法见下文「来源标签」，例如 `- 【PRD】是否需要发票功能？ · [prd-checkout.md:14](…)`。
 - 「未归属」放在每部分最后，作为单独一个小节。
 - 只有一个 initiative 且没有未归属内容时，不分小节。
 - 标题层级：各部分用 `##`。分 initiative 小节时，initiative 用 `###`，其下的状态或类别小节（阻塞、待澄清等）用 `####`；不分 initiative 时，状态或类别小节直接用 `###`。下面的结构示例是不分 initiative 的写法。
@@ -28,7 +28,7 @@
 
 ★ 为当前 active initiative（没设、但产出目录顶层只有一个专项时就是它）。
 
-线上：待办 2（过期 1）· 暂缓 1 · 待提交记录 0 · 还有 2 天的改动没定版
+测试环境：待办 2（过期 1）· 暂缓 1 · 待交给定版的上正式 1 · 待提交记录 0 · 还有 2 天的改动没定版
 
 ## 一、进度
 
@@ -51,9 +51,9 @@
 ### 最近完成
 - [1.5] Old done one
 
-### 线上待办
-- 【线上】O-261204-a02 续费服务器证书 · 到期 2026-12-20 · [OPS.md:12](OPS.md#L12)
-- 【线上】O-261201-a01 观察 static_watch_s=30 一周 · **已过期**（2026-12-05）· [OPS.md:8](OPS.md#L8)
+### 测试环境待办
+- 【测试环境】S-261204-a02 续费测试机证书 · 到期 2026-12-20 · [STAGING-LOG.md:12](STAGING-LOG.md#L12)
+- 【测试环境】S-261201-a01 观察 static_watch_s=30 一周 · **已过期**（2026-12-05）· [STAGING-LOG.md:8](STAGING-LOG.md#L8)
 
 ## 二、待澄清与注意
 
@@ -71,22 +71,22 @@
 ### 注意事项
 - 【pitfall】Known pitfalls 2 条 → [AGENTS.md](AGENTS.md#L3)
 
-### 线上记录（最近）
-- 【线上】12-06 14:20 prod 设置 sportlive static_watch_s：90 → 30 · 原因：静态画面检测太慢 · 批准：运营者 · [OPS.md:10](OPS.md#L10)
+### 测试环境记录（最近）
+- 【测试环境】12-06 14:20 设置 test-1/api static_watch_s：90 → 30 · 原因：静态画面检测太慢 · 成功 · [STAGING-LOG.md:10](STAGING-LOG.md#L10)
 
 ### 频繁改动的设置
-- 【线上】prod sportlive static_watch_s 30 天内改了 3 次：90 → 60（慢）、60 → 30（还慢）、30 → 45（误切）· 考虑固化进代码
+- 【测试环境】test-1/api static_watch_s 30 天内改了 3 次：90 → 60（慢）、60 → 30（还慢）、30 → 45（误切）· 考虑固化进代码
 
-### 疑似线上事务
-- [1.3] 把直播检测阈值改成 30 · 标题只说调设置 · 考虑转成线上记录（对 AI 说「把工单 1.3 转成线上记录」）
+### 疑似测试服务器上的事
+- [1.3] 把直播检测阈值改成 30 · 标题只说调设置 · 考虑转成测试环境记录（对 AI 说「把工单 1.3 转成测试环境记录」）
 
 ## 三、暂缓
 
 - 【暂缓记录】支持多币种 · build 拆分 · [deferred-work.md:1](…)
 - 【架构】缓存方案：等流量数据再定 · [architecture-checkout.md:7](…)
 
-### 线上暂缓
-- 【线上】O-261204-a03 换 CDN · 原因：流量小 · 重新考虑：流量过 1T · [OPS.md:13](OPS.md#L13)
+### 测试环境暂缓
+- 【测试环境】S-261204-a03 换 CDN · 原因：流量小 · 重新考虑：流量过 1T · [STAGING-LOG.md:13](STAGING-LOG.md#L13)
 
 ## 四、复盘遗留
 
@@ -142,17 +142,30 @@
 
 另有 3 条其他改动。
 
-## 七、线上
+## 七、测试环境
 
-### 各环境当前版本
-- prod：v26.12.05 · 2026-12-05 上线 · [OPS.md:9](OPS.md#L9)
-- 已定版没上线：prod 还差 v26.12.06、v26.12.07
+### 测试服务器当前部署
+- test-1/api：a1b2c3d · 2026-12-05 部署 · [STAGING-LOG.md:9](STAGING-LOG.md#L9)
+
+### 待交给定版的上正式
+- S-261205-b72 api：新增环境变量 WS_PING_INTERVAL · 原因：测试机验证有效 · 定版时选进升级注意 · [STAGING-LOG.md:11](STAGING-LOG.md#L11)
 
 ### 定版
 - 还有 2 天的改动没定版（2026-12-06、2026-12-07）· 定版运行 `/bmadx-release`
 
-### 上线与回退命令
-- AGENTS.md 里没写回退命令：上线前请先补上
+## 八、整理建议
+
+### 目录
+- 根目录下不在规范白名单里：`notes.txt`、`tmp/`
+- 文件名不是英文：`docs/设计.md` 等 3 个
+- 产出目录根下没归属专项：`_bmad-output/plan-old.md`、`_bmad-output/research-x/`
+
+### 可以归档的专项
+- initiative-search · done · 移到 `_bmad-output/.archive/`（找 Sofia 或手动）
+
+### 可能过期的文档
+- AGENTS.md 的项目规则区块核对于 2026-10-01（a1b2c3d），之后 42 个提交；提到的 `scripts/gone.sh` 已不存在 · 运行 `/bmad-project-context` 刷新
+- README 没提到顶层目录 `deploy/`；上次改 README 之后改过 `deploy/up.sh`
 
 ## 扫描提示
 
@@ -185,7 +198,7 @@
 | 【会议】 | `meetings` 里其余的导入笔记：meeting、thread、one-on-one、document、voice-memo |
 | 【事故复盘】 | `postmortems` |
 | 【pitfall】 | `pitfalls` |
-| 【线上】 | `ops`（OPS.md 和待提交队列，见「线上的写法」） |
+| 【测试环境】 | `staging`（STAGING-LOG.md 和待提交队列，见「测试环境的写法」） |
 
 - 多个来源合并成一条时，标签用保留下来的那个来源，其余来源的链接附在条目末尾。
 - 原来写在括号里的细分信息（如 build 拆分、code review 推迟、手动记录、会议日期）改写成标签后面的关键信息。
@@ -201,29 +214,38 @@
 - 架构文档、UX 文档：`items.architecture`、`items.ux` 的主文档，UX 一行里附上 DESIGN.md、EXPERIENCE.md 的链接。
 - Claude Code 本机记忆：`index.claude_memory` 为 null 时省略这一小节。链接用 `file://` 加绝对路径（记忆文件不在项目里）。
 
-## 线上的写法
+## 测试环境的写法
 
-线上内容来自扫描结果的 `ops`（OPS.md 和待提交队列）。线上的事不按专项分小节，统一放在各部分最后的「线上」小节，来源标签用【线上】，链接到 `OPS.md` 的行号（条目的 `line`）。`queued` 为 true 的还在队列里，写「待提交」；`line` 为 null 而不在队列里的，是别的工作树已经提交到发布分支、当前工作区还没有的记录，写「已提交到发布分支」。
+测试环境内容来自扫描结果的 `staging`（STAGING-LOG.md 和待提交队列）。不按专项分小节，统一放在各部分最后的「测试环境」小节，来源标签用【测试环境】，链接到 `STAGING-LOG.md` 的行号（条目的 `line`）。`queued` 为 true 的还在队列里，写「待提交」；`line` 为 null 而不在队列里的，是别的工作树已经提交到发布分支、当前工作区还没有的记录，写「已提交到发布分支」。被更正过的（`corrected`）注明「已更正」。正式环境不归 bmadx，看板不写正式环境的任何内容。
 
-- 概览表下面一行写：线上待办条数（其中过期几条）、线上暂缓条数、待提交记录条数（`pending`）、还有几天没定版（`undated_days` 的天数，日期方案才写）。都是 0 时省略这一行。
-- 第一部分「线上待办」：`ops.open`，过期的（`overdue`）排前面并标出来，写到期时间。
+- 概览表下面一行写：测试环境待办条数（其中过期几条）、暂缓条数、待交给定版的上正式条数（`promote`）、待提交记录条数（`pending`）、还有几天没定版（`undated_days` 的天数，日期方案才写）。都是 0 时省略这一行。
+- 第一部分「测试环境待办」：`staging.open`，过期的（`overdue`）排前面并标出来，写到期时间。
 - 第二部分：
-  - 「线上记录（最近）」：`ops.recent` 最多 5 条（脚本给 10 条，排版只取 5 条），写时间、环境、类型、对象、改前改后或内容、原因和批准人；结果是失败的写出来；类型为「观察」的是看到的线上情况，不是改动。
-  - 「频繁改动的设置」：`ops.frequent_settings`（只算结果为成功的改动），列出每次的改动和原因，提示考虑固化进代码。
-  - 「疑似线上事务」：`ops.suspect_tickets`，只做提示，附上转换的说法。
-- 第三部分「线上暂缓」：`ops.deferred`，写原因和重新考虑的条件。
-- 第七部分「线上」：
-  - 「各环境当前版本」：`ops.envs`；`ops.not_deployed` 不为空时写「已定版没上线」。
-  - 「定版」：`ops.undated_days` 不为空时写天数和日期，提示运行 `/bmadx-release`。
-  - 「上线与回退命令」：`ops.commands_in_agents` 里 `deploy` 或 `rollback` 为 false 时提醒补上；都为 true 时省略这一小节。
-  - 待提交记录（`pending` 大于 0）：提醒在发布分支、工作区干净时运行 `ops.py flush`。
-- `ops.count` 为 0 且 `ops.pending` 为 0（没有已提交的记录，也没有待提交的）：省略「各环境当前版本」「线上待办」「线上改动」「频繁改动的设置」「线上暂缓」，第七部分写一句「还没有线上记录（OPS.md）」；「定版」「上线与回退命令」「疑似线上事务」有内容时照常写。
-- `ops` 带 `skipped`（单专项扫描）：线上内容都不写。`ops.error`、`ops.warnings` 写进扫描提示。
-- 线上内容不计入概览表的数字，不算待发布。
+  - 「测试环境记录（最近）」：`staging.recent` 最多 5 条（脚本给 10 条，排版只取 5 条），写时间、类型、对象、改前改后或内容、原因和结果；结果是失败的写出来；「观察」是看到的情况、「结果」是改动之后的效果，都不是改动。
+  - 「频繁改动的设置」：`staging.frequent_settings`（只算结果为成功的改动），列出每次的改动和原因，提示考虑固化进代码。
+  - 「疑似测试服务器上的事」：`staging.suspect_tickets`，只做提示，附上转换的说法。
+- 第三部分「测试环境暂缓」：`staging.deferred`，写原因和重新考虑的条件。
+- 第七部分「测试环境」：
+  - 「测试服务器当前部署」：`staging.services`，每个对象一行。
+  - 「待交给定版的上正式」：`staging.promote`，提示定版时选进升级注意。
+  - 「定版」：`staging.undated_days` 不为空时写天数和日期，提示运行 `/bmadx-release`。
+  - 待提交记录（`pending` 大于 0）：提醒定版时会一起写进去，或在发布分支、工作区干净时运行 `envlog.py flush`。
+- `staging.count` 为 0 且 `staging.pending` 为 0（没有已提交的记录，也没有待提交的）：省略测试环境的各个小节，第七部分写一句「还没有测试环境记录（STAGING-LOG.md）」；「定版」「疑似测试服务器上的事」有内容时照常写。
+- `staging` 带 `skipped`（单专项扫描）：测试环境内容都不写。`staging.error`、`staging.warnings` 写进扫描提示（还没迁移的旧 `OPS.md` 要提醒重跑 `/bmadx-install`）。
+- 测试环境内容不计入概览表的数字，不算待发布。
+
+## 整理建议的写法
+
+来自扫描结果的 `tidy`，写在第八部分，只是建议，不要替用户改文件。
+
+- 「目录」：`root_extras`、`non_english`（超过 3 个时写前 3 个加「等 N 个」，`non_english_total` 是总数）、`output_loose`。规范见 bmadx-standards 的目录规范；老项目不强制搬家，提示「下次整理时处理」。
+- 「可以归档的专项」：`archivable`；`active` 为 true 的注明是当前专项，归档前先换当前专项。
+- 「可能过期的文档」：`agents_context` 的 `stale` 为 true 或 `missing_paths` 不为空时写，提示运行 `/bmad-project-context` 刷新；`readme` 的 `missing`、`unmentioned_dirs`、`deploy_changed_since` 有内容时写，提示定版时（`/bmadx-release` 会问）或找 AI 补 README。
+- 三个小节都没有内容时省略第八部分。`tidy` 带 `skipped` 时不写。
 
 ## 待发布的写法
 
-- 第一行写上次发版的 tag（没有就写「尚未发版」）、建议版本号和升级原因，以及「发版运行 `/bmadx-release`」。`version_scheme` 为 `date` 时，建议版本号就是今天的日期版本，不写升级原因；按日期定版也运行 `/bmadx-release`，它会补齐「七、线上」里列出的还没定版的日子。
+- 第一行写上次发版的 tag（没有就写「尚未发版」）、建议版本号和升级原因，以及「发版运行 `/bmadx-release`」。`version_scheme` 为 `date` 时，建议版本号就是今天的日期版本，不写升级原因；按日期定版也运行 `/bmadx-release`，它会补齐「七、测试环境」里列出的还没定版的日子。
 - `on_release_branch` 为 false 时，在第一行后面注明「按 <release_branch> 计算，当前在 <current_branch>」。`ignored_tags` 不为空时写进扫描提示：这些标签像写错的日期，被忽略了。
 - 按新增、变更、修复、移除、安全分小节；`breaking` 里的条目单列在最前面的「破坏性变更」小节，不在原类别重复；「其他」不列，只在末尾写「另有 N 条其他改动」。
 - 每条写成给人看的一句话：plan 条目用标题，必要时读 plan 的 Intent 改写得更清楚，附「工单 <编号>」和 plan 链接；提交条目附「提交 <短 SHA>」。

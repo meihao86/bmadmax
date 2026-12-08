@@ -13,8 +13,9 @@
 | `pitfalls` | 项目根目录 `AGENTS.md`（或 `CLAUDE.md`）里标题含 pitfall 的段落，`bmad-project-context` 维护。放进第二部分「注意事项」，只给条数和链接，不展开 |
 | `index` | 第五部分资料索引里全项目范围的条目，见下文 |
 | `unreleased` | 第六部分待发布，见下文 |
-| `ops` | 线上部分，见下文「七、线上」；带 `--initiative` 时为 `{"skipped": …}` |
-| `snapshot` | 扫描输入的指纹（HEAD、tag、发布分支 main / master、产出目录里的 md 和 toml、AGENTS.md、OPS.md 和线上记录的待提交队列、Claude Code 记忆）。写入时用 `--snapshot` 传回，脚本核对扫描之后没有变化；带 `--initiative` 时为 null，单专项的结果不写入 |
+| `staging` | 测试环境部分，见下文「七、测试环境」；带 `--initiative` 时为 `{"skipped": …}` |
+| `tidy` | 整理建议，见下文「八、整理建议」；带 `--initiative` 时为 `{"skipped": …}` |
+| `snapshot` | 扫描输入的指纹（HEAD、tag、发布分支 main / master、产出目录里的 md 和 toml、AGENTS.md、STAGING-LOG.md 和测试环境记录的待提交队列、Claude Code 记忆）。写入时用 `--snapshot` 传回，脚本核对扫描之后没有变化；带 `--initiative` 时为 null，单专项的结果不写入 |
 | `warnings` | 产出目录不存在、active initiative 文件夹不存在、产出目录就是项目根目录等 |
 
 ## 一、进度（`board`）
@@ -128,26 +129,38 @@
 | `merge_changes` | 合并提交在合并时另外改动的产出目录外文件（`git show --remerge-diff`，需要 git 2.36 以上），普通提交里没有这些改动。带 `sha`、`subject`、`files`、`file_count`；最多检查 50 个合并提交 |
 | `suggested_bump` / `suggested_version` | 建议的升级级别和版本号：有破坏性变更升主版本号（major；0.x 阶段升次版本号），有新增升次版本号（minor），否则升修订号（patch）；上一个 tag 是预发布版时为 `release`，建议定稿成同号正式版；日期方案时为 `date`，版本号是今天的日期（今天已经定过版就加序号，如 `v26.12.07.1`）；没有可发布的改动时为空 |
 | `count` | 除「其他」外的条目数（破坏性变更条目按原类别计入） |
-| `off_flow` / `off_flow_total` | 流程外改动：范围内改了产出目录外的文件、却没有 plan 一起提交的提交（没走 `bmad-build`；只改了线上记录 `OPS.md` 的不算），最新的在前，最多 20 条；`off_flow_total` 是总数。每条带 `sha`、`subject`、`files`（最多 5 个）、`file_count`。和 `entries` 里 `source: commit` 的条目基本是同一批提交（不含 `plan_deleted` 的），用途不同：这里提醒哪些改动没留下 plan、决定和暂缓记录 |
-| `undated_days` | 日期方案时，上一个日期标签以来有对外改动、还没定版的日子（`YYYY-MM-DD`）。和 `/bmadx-release` 的定版计划用同一套算法（`kb_days.py`）：只看发布分支的第一父链，合并进来的改动按合并那天算，按提交时间的本地日期分天；只改 BMad 产出、只改 OPS.md、定版提交都不算。还没有日期标签，或上一个日期标签不在主线上时为空，原因写在 `warnings` 里；不是日期方案时为空 |
+| `off_flow` / `off_flow_total` | 流程外改动：范围内改了产出目录外的文件、却没有 plan 一起提交的提交（没走 `bmad-build`；只改了测试环境记录 `STAGING-LOG.md` 或 0.3.x 的 `OPS.md` 的不算），最新的在前，最多 20 条；`off_flow_total` 是总数。每条带 `sha`、`subject`、`files`（最多 5 个）、`file_count`。和 `entries` 里 `source: commit` 的条目基本是同一批提交（不含 `plan_deleted` 的），用途不同：这里提醒哪些改动没留下 plan、决定和暂缓记录 |
+| `undated_days` | 日期方案时，上一个日期标签以来有对外改动、还没定版的日子（`YYYY-MM-DD`）。和 `/bmadx-release` 的定版计划用同一套算法（`kb_days.py`）：只看发布分支的第一父链，合并进来的改动按合并那天算，按提交时间的本地日期分天；只改 BMad 产出、只改 `STAGING-LOG.md`（或 0.3.x 的 `OPS.md`）、定版提交都不算。还没有日期标签，或上一个日期标签不在主线上时为空，原因写在 `warnings` 里；不是日期方案时为空 |
 | `warnings` | 读取 git 超时等，写进扫描提示 |
 | `error` | 无法计算待发布内容的原因（如不是 git 仓库、找不到发布分支），写进扫描提示 |
 
-## 七、线上（`ops`）
+## 七、测试环境（`staging`）
 
-线上记录 `OPS.md` 在项目根目录（`_bmad/` 所在的目录），由 bmadx 自带的 `_bmad/bmadx/scripts/ops.py` 维护：哪一版在哪个环境什么时候上线、线上设置改动、服务器操作、看到的线上情况（观察），以及线上待办和暂缓。记录先进待提交队列（`.git/bmadx/ops-pending/`，不在工作区），在发布分支上、工作区干净时由 `ops.py flush` 提交进 `OPS.md`。已提交的记录合并读当前工作区和发布分支上的 `OPS.md`。线上记录不算待发布，也不算开发进度。
+测试环境记录 `STAGING-LOG.md` 在项目根目录（`_bmad/` 所在的目录），由 bmadx 自带的 `_bmad/bmadx/scripts/envlog.py` 维护：测试服务器上的部署、回退、设置改动、服务器操作，看到的情况（观察）和效果（结果），正式环境也要照做的改动（上正式），以及测试环境的待办和暂缓。记录先进待提交队列（`<git 公共目录>/bmadx/ops-pending/<项目>/`，不在工作区），由 `envlog.py flush` 或定版提交进 `STAGING-LOG.md`。已提交的记录合并读当前工作区和发布分支上的 `STAGING-LOG.md`。被「更正」指向的记录不参与当前状态的计算。测试环境记录不算待发布，也不算开发进度。正式环境不归 bmadx，看板不显示。
 
 | 字段 | 含义 |
 |---|---|
-| `file` | `OPS.md`：工作区里有这个文件，或发布分支上已经有记录时；都没有时为 null |
-| `count` / `pending` | 已提交的记录条数（工作区和发布分支上的 OPS.md 合并去重）；本项目队列里还没提交的条数 |
-| `envs` | 各环境当前的版本：按时间最后一条结果为成功的「上线」或「回退」。带 `version`、`since`、`type`、`id`、`line`、`queued` |
-| `not_deployed` | 各环境比当前版本新、已经打了 tag 却还没上线的版本（同一种版本方案里比较） |
-| `open` | 还开着的线上待办（没被「完成」「放弃」关闭）：`overdue` 为 true 表示到期时间已过；`queued` 表示还在队列里；带 `line` 和 `source`（由哪张工单转来） |
-| `deferred` | 还开着的线上暂缓，`due` 是重新考虑的条件 |
-| `recent` | 最近 10 条线上记录（上线、回退、设置、服务器、观察），最新的在前；每条带 `line`（OPS.md 行号，只在发布分支上或还在队列里时为 null）和 `queued` |
-| `frequent_settings` | 30 天内同一环境同一对象成功改了 3 次以上的设置（失败的尝试不算），带每次的改动和原因：提示考虑固化进代码 |
-| `commands_in_agents` | 项目 `AGENTS.md` 里有没有写上线（`deploy`）和回退（`rollback`）命令：按关键词粗判，跳过 bmadx-install 维护的规则区块（它本身就提到上线和回退）。只能说明提到了，不能证明命令真的能用 |
+| `file` | `STAGING-LOG.md`：工作区里有这个文件，或发布分支上已经有记录时；都没有时为 null |
+| `count` / `pending` | 已提交的记录条数（工作区和发布分支上的合并去重）；本项目队列里还没提交的条数 |
+| `services` | 测试服务器上各「对象」（机器/服务，如 `test-1/api`）当前部署的：按时间最后一条结果为成功、没被更正的「部署」或「回退」。带 `content`（提交号或版本）、`time`、`type`、`id`、`line`、`queued` |
+| `promote` | 还没交给定版的「上正式」（没被「完成」「放弃」关闭）：带 `object`、`content`、`reason`；`corrected` 为 true 表示被更正过。定版时由运营者选进 CHANGELOG 的升级注意 |
+| `open` | 还开着的测试环境待办：`overdue` 为 true 表示到期时间已过；`queued` 表示还在队列里；带 `line` 和 `source`（由哪张工单转来） |
+| `deferred` | 还开着的测试环境暂缓，`due` 是重新考虑的条件 |
+| `recent` | 最近 10 条事件（部署、回退、设置、服务器、观察、结果），最新的在前；每条带 `line`（行号，只在发布分支上或还在队列里时为 null）、`queued`，被更正过的带 `corrected` |
+| `frequent_settings` | 30 天内同一对象成功改了 3 次以上的设置（失败的尝试不算），带每次的改动和原因：提示考虑固化进代码 |
 | `undated_days` | 同 `unreleased.undated_days` |
-| `suspect_tickets` | 疑似线上事务的工单：还没完成、标题只说调设置或开关的；或已验收、却找不到改过产品文件的实现提交的。只做提示 |
-| `warnings` / `error` | `OPS.md` 里认不出的行、队列文件读不出来、不在 git 仓库等，写进扫描提示 |
+| `suspect_tickets` | 疑似测试服务器上的事的工单：还没完成、标题只说调设置或开关的；或已验收、却找不到改过产品文件的实现提交的。只做提示 |
+| `warnings` / `error` | 认不出的行、队列文件读不出来、还没迁移的旧 `OPS.md` 或旧队列、不在 git 仓库等，写进扫描提示 |
+
+## 八、整理建议（`tidy`）
+
+对照 bmadx-standards 的目录规范和文档规范，列出可以整理的地方。只是建议：看板不改任何文件，整理由用户决定、走正常的流程。
+
+| 字段 | 含义 |
+|---|---|
+| `root_extras` | 项目根目录下不在白名单里的文件和目录（目录带 `/`）。白名单：规范里的目录（`backend/`、`web/`、`admin/`、`shared/`、`deploy/`、`docs/`、`scripts/`、`tests/` 等）、约定文件（`README.md`、`AGENTS.md`、`CHANGELOG.md`、`STAGING-LOG.md` 等）、点开头的文件和各语言的锁文件、工具配置 |
+| `non_english` / `non_english_total` | 文件名或目录名里有非英文字符的路径（最多 20 条）和总数，不含 `.claude/`、`.agents/`、`_bmad/`、`_bmad-output/` |
+| `output_loose` | 产出目录根下没归属任何专项的文件和目录（`backlog/`、`deferred-work.md`、`.memlog.md` 等约定的除外）：可以归进专项或归档 |
+| `archivable` | 可以归档的顶层专项：状态是 `done`，或工单全部关闭。BMad 的帮助建议移到 `_bmad-output/.archive/`；`active` 为 true 的是当前专项 |
+| `agents_context` | `AGENTS.md` 里 bmad-project-context 区块：`verified`、`commit` 是区块记录的核对日期和提交，`commits_since` 是之后的提交数，`stale` 为 true（超过 30 个）时提醒运行 `/bmad-project-context` 刷新；`missing_paths` 是区块里提到、现在已经不存在的路径。没有这个区块时为 null |
+| `readme` | `missing` 为 true 表示没有 README；`unmentioned_dirs` 是 README 没提到的顶层目录；`deploy_changed_since` 是上次改 README 之后又改过的部署文件（`deploy/`、Dockerfile、compose 文件） |
