@@ -68,6 +68,7 @@ from kb_release import ReleaseError, release_apply, release_plan
 from kb_unreleased import accept_state, output_matcher, unreleased
 from kb_versions import (
     CATEGORIES,
+    installed_modules,
     parse_commit,
     project_version,
     semver_key,
@@ -174,6 +175,13 @@ def cmd_scan(args) -> None:
     result["index"]["project_memory"] = project_memory(root, out_dir)
     found = containers(out_dir)
     active = cfg["active_initiative"].strip("/")
+    if not active:
+        # 和 BMad 7.2.1 的 tickets.py 一致：没设当前专项、产出目录顶层只有一个带同名 .md 的容器时，就是它
+        tops = [d for d, parent in found if parent is None and (d / f"{d.name}.md").is_file()]
+        if len(tops) == 1:
+            active = tops[0].name
+            result["active_initiative"] = active
+            result["active_initiative_source"] = "only-container"
 
     def is_active(d: Path) -> bool:
         return bool(active) and active in (d.name, rel(out_dir, d))
@@ -317,8 +325,10 @@ def cmd_write(args) -> None:
     if BEGIN in block or END in block:
         fail("看板正文里不能包含 AUTO 标记；未做任何改动")
     ts = dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
+    mods = installed_modules(root)
     auto = (f"{BEGIN} · 以下内容由 bmadx-kanban 每次整体重写，请勿手改 -->\n"
-            f"> 生成于 {ts}，来源 `/bmadx-kanban`。改状态请找 Sofia（bmad-agent-po），改完重新生成。\n\n"
+            f"> 生成于 {ts}，来源 `/bmadx-kanban`{f'（{mods}）' if mods else ''}。"
+            "改状态请找 Sofia（bmad-agent-po），改完重新生成。\n\n"
             f"{block}\n{END} -->")
     path = root / "kanban.md"
     if snapshot(root, cfg["output_folder"]) != args.snapshot:

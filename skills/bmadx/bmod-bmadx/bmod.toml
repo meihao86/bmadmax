@@ -1,6 +1,6 @@
 [bmod]
 code = "bmadx"
-version = "0.3.2"
+version = "0.3.3"
 update_source = "github:meihao86/bmadmax/skills/bmadx"
 skills = ["bmadx-kanban", "bmadx-release"]
 required_skills = [

@@ -6,7 +6,7 @@
 
 | 字段 | 含义 |
 |---|---|
-| `project_name` / `active_initiative` | 来自 BMad 配置；`active_initiative` 是个人设置，可能为空 |
+| `project_name` / `active_initiative` | 来自 BMad 配置；`active_initiative` 是个人设置，可能为空。为空时和 BMad 7.2.1 的 `tickets.py` 一样：产出目录顶层只有一个带同名 `.md` 的容器，就把它当当前专项，这时多一个字段 `active_initiative_source: "only-container"` |
 | `filter` | 带 `--initiative` 时选中的专项，写成相对产出目录的路径（如 `program-x/tickets/initiative-a`）；名字对应多个专项时脚本报错，要改写成这种路径。不带时为 null |
 | `initiatives[]` | 工单容器，每个一项，active 的排第一，其余按路径排（子容器紧跟在上级后面）。顶层是 `output_folder` 下的 `program-*`（BMad 7 新增）、`initiative-*` 和独立的 `epic-*`（BMad 7 起可以不挂在 initiative 下）；program 和父 initiative 的子 initiative 在它们的 `tickets/initiative-*` 里，也各占一项。每项带 `folder`、`path`、`kind`（program / initiative / epic）、`title`、`status`、`parent`（frontmatter 的 parent，没有时是上级容器的文件夹名）、`active`、`board`、`items`；上级容器的 `items` 不含子容器里的文件 |
 | `unassigned` | 不属于任何容器的内容：`backlog/` 工单，以及 `output_folder` 根目录的文件（没设 initiative 时写进去的，比如 BMad 7.2 没有当前专项时的头脑风暴、调研、brief） |

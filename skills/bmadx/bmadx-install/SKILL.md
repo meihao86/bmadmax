@@ -1,6 +1,6 @@
 ---
 name: bmadx-install
-description: 一键为当前项目装好 BMad：初始化 git、按 bmadx 核对过的固定版本（BMad v7.2.0）安装 core-tools 与 method 两组 skills，以及 bmadx-kanban 看板和 bmadx-release 发版两个技能，按客户端指定实现子代理的模型（Claude Code 用 sonnet、Codex 用 terra、Antigravity 用 hydrogen，其他客户端沿用当前会话的模型）和 medium 思考程度，让构建和评审按用户全局规则里的「测试编写」限定测试范围（没有时用缺省口径），让 Sofia 和构建把线上的事改记进线上记录 OPS.md，写入中文术语、记录约定和推送、上线、回退规则，最后执行 bmad setup。用户输入 /bmadx-install 或说「bmadx-install」「一键装 bmad」时使用。
+description: 一键为当前项目装好 BMad：初始化 git、按 bmadx 核对过的固定版本（BMad v7.2.1）安装 core-tools 与 method 两组 skills，以及 bmadx-kanban 看板和 bmadx-release 发版两个技能，按客户端指定实现子代理的模型（Claude Code 用 sonnet、Codex 用 terra、Antigravity 用 hydrogen，其他客户端沿用当前会话的模型）和 medium 思考程度，让构建和评审按用户全局规则里的「测试编写」限定测试范围（没有时用缺省口径），让 Sofia 和构建把线上的事改记进线上记录 OPS.md，写入中文术语、记录约定和推送、上线、回退规则，最后执行 bmad setup。用户输入 /bmadx-install 或说「bmadx-install」「一键装 bmad」时使用。
 disable-model-invocation: true
 ---
 
@@ -25,44 +25,45 @@ disable-model-invocation: true
 
 bmadx 只在固定的 BMad 版本上核对过，所以按提交号安装，不装上游 main 的最新版：
 
-- 固定版本：**BMad v7.2.0**，提交 `c978bf8542c3f13f734dc70356266d40514c3a94`（用完整提交号，因为标签可以被移动）。
+- 固定版本：**BMad v7.2.1**，提交 `5b9138e610fb5f9d16e302b4be3f5f031f440864`（用完整提交号，因为标签可以被移动）。
 - 这种按 GitHub `tree/<提交号>` 路径安装的写法在 skills CLI 1.10.1 上验证过。
 
 **先看项目里已经装的版本**：读技能目录里 `bmod-core-tools/bmod.toml` 和 `bmod-method/bmod.toml` 的 `[bmod] version`（`.claude/skills/` 和 `.agents/skills/` 都看）。
-- 没装过，或已经是 `7.2.0`：直接装。
-- 是别的版本（比如 `6.13.0-next`）：这一步会把 BMad 升级到 7.2.0，并且第 6 步的 bmad setup 会删掉退役的技能、重建 `_bmad/scripts`。先告诉用户这一点，问是否继续；用户不同意就跳过这一步，在汇报里说明。**无人值守运行时不升级**，跳过并在汇报里说明。
+- 没装过，或已经是 `7.2.1`：直接装。
+- 是 `7.2.0`：这一步把 BMad 小升级到 7.2.1。7.2.1 的 bmad setup 改为就地更新它自己管的脚本和配置，没设当前专项、只有一个顶层专项时自动选中它；没有要迁移的内容。先告诉用户这一点，问是否继续；用户不同意就跳过这一步，在汇报里说明。**无人值守运行时不升级**，跳过并在汇报里说明。
+- 是更早的版本（比如 `6.13.0-next`）：这一步会把 BMad 升级到 7.2.1，并且第 6 步的 bmad setup 会删掉退役的技能、重建 `_bmad/scripts`。先告诉用户这一点，问是否继续；用户不同意就跳过这一步，在汇报里说明。**无人值守运行时不升级**，跳过并在汇报里说明。
 
 下面两条命令必须分别执行，按顺序，前一条确认成功后再执行下一条：
 
 ```bash
-npx skills add https://github.com/bmad-code-org/BMAD-METHOD/tree/c978bf8542c3f13f734dc70356266d40514c3a94/skills/core-tools --skill '*' --agent claude-code codex antigravity opencode --copy -y
+npx skills add https://github.com/bmad-code-org/BMAD-METHOD/tree/5b9138e610fb5f9d16e302b4be3f5f031f440864/skills/core-tools --skill '*' --agent claude-code codex antigravity opencode --copy -y
 ```
 
 ```bash
-npx skills add https://github.com/bmad-code-org/BMAD-METHOD/tree/c978bf8542c3f13f734dc70356266d40514c3a94/skills/method --skill '*' --agent claude-code codex antigravity opencode --copy -y
+npx skills add https://github.com/bmad-code-org/BMAD-METHOD/tree/5b9138e610fb5f9d16e302b4be3f5f031f440864/skills/method --skill '*' --agent claude-code codex antigravity opencode --copy -y
 ```
 
 成功的判断：输出含 `Installed N skills`，或输出表明这些 skills 已安装、已是最新（重装时常见）。拿不准时，看 `.claude/skills/` 下是否已有对应技能（core-tools 有 `bmad`，method 有 `bmad-agent-po`）。
 
-装完重新读两个 `bmod.toml` 的版本，都应是 `7.2.0`。不是时不要停，继续往下装，在汇报里提醒：「BMad 版本是 X，bmadx 核对过的是 7.2.0；看板解析、完成钩子可能不准，发现问题请反馈」。
+装完重新读两个 `bmod.toml` 的版本，都应是 `7.2.1`。不是时不要停，继续往下装，在汇报里提醒：「BMad 版本是 X，bmadx 核对过的是 7.2.1；看板解析、完成钩子可能不准，发现问题请反馈」。
 
 ## 3. 安装 bmadx 模块
 
 bmadx 是一个 BMad 模块：模块记录 `bmod-bmadx`（BMad 靠它识别模块、检查更新、在帮助里推荐），加上 bmadx-kanban 和 bmadx-release 两个技能。下面三条命令分别执行：
 
 ```bash
-npx skills add https://github.com/meihao86/bmadmax/tree/v0.3.2/skills/bmadx/bmod-bmadx --agent claude-code codex antigravity opencode --copy -y
+npx skills add https://github.com/meihao86/bmadmax/tree/v0.3.3/skills/bmadx/bmod-bmadx --agent claude-code codex antigravity opencode --copy -y
 ```
 
 ```bash
-npx skills add https://github.com/meihao86/bmadmax/tree/v0.3.2/skills/bmadx/bmadx-kanban --agent claude-code codex antigravity opencode --copy -y
+npx skills add https://github.com/meihao86/bmadmax/tree/v0.3.3/skills/bmadx/bmadx-kanban --agent claude-code codex antigravity opencode --copy -y
 ```
 
 ```bash
-npx skills add https://github.com/meihao86/bmadmax/tree/v0.3.2/skills/bmadx/bmadx-release --agent claude-code codex antigravity opencode --copy -y
+npx skills add https://github.com/meihao86/bmadmax/tree/v0.3.3/skills/bmadx/bmadx-release --agent claude-code codex antigravity opencode --copy -y
 ```
 
-三条都按版本标签 `v0.3.2` 安装，和本技能是同一个版本，不装会变动的 main。成功的判断同第 2 步（每条 `Installed 1 skill`，或已安装）；装完核对两处技能目录里 `bmod-bmadx/bmod.toml` 的版本都是 `0.3.2`。路径必须指到技能这一层：指到 `skills/bmadx` 会把 bmadx-install 也装进项目。三者要装进同一个目录：bmadx-release 会调用旁边 bmadx-kanban 的脚本。
+三条都按版本标签 `v0.3.3` 安装，和本技能是同一个版本，不装会变动的 main。成功的判断同第 2 步（每条 `Installed 1 skill`，或已安装）；装完核对两处技能目录里 `bmod-bmadx/bmod.toml` 的版本都是 `0.3.3`。路径必须指到技能这一层：指到 `skills/bmadx` 会把 bmadx-install 也装进项目。三者要装进同一个目录：bmadx-release 会调用旁边 bmadx-kanban 的脚本。
 
 项目里还装着改名前的 `bmad-max-kanban`、`bmad-max-release` 时不要自己删：第 6 步的 bmad setup 会按模块的 `retired.toml` 认出它们，问用户后再删。
 
@@ -99,7 +100,7 @@ The user chose these settings explicitly; do not substitute other models. If the
 
 模型名是用户指定的（Claude Code 的 `sonnet`、Codex 的 `terra`、Antigravity 的 `hydrogen`），不要改成别的；某个客户端里这个模型不可用时，子代理按 HANDOFF 里的回退规则沿用当前会话的模型，并在汇报里说明。
 
-HANDOFF 的引用段（`>` 开头的各行）照抄自 BMad 7.2.0 `bmad-build/customize.toml` 里 `implementation_handoff` 的默认值。BMad 的定制是整段替换，引用段过时就会丢掉上游新加的要求，所以写入前分别读项目里装好的 `bmad-build/customize.toml` 和 `bmad-build-auto/customize.toml`：哪个的默认值和上面的引用段不一样，就用它自己的默认值替换引用段：上游默认值写的是 `… with this prompt:`，取这句之后的全部内容（`>` 开头的引用段），生成写给它的 HANDOFF，前面关于模型和思考程度的几句保持不变，并在汇报里说明。
+HANDOFF 的引用段（`>` 开头的各行）照抄自 BMad 7.2.1 `bmad-build/customize.toml` 里 `implementation_handoff` 的默认值。BMad 的定制是整段替换，引用段过时就会丢掉上游新加的要求，所以写入前分别读项目里装好的 `bmad-build/customize.toml` 和 `bmad-build-auto/customize.toml`：哪个的默认值和上面的引用段不一样，就用它自己的默认值替换引用段：上游默认值写的是 `… with this prompt:`，取这句之后的全部内容（`>` 开头的引用段），生成写给它的 HANDOFF，前面关于模型和思考程度的几句保持不变，并在汇报里说明。
 
 ### 4.2 完成后自动刷新看板
 
@@ -179,7 +180,7 @@ BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项�
 - `CLAUDE.md`：不存在就新建，内容只有一行 `@AGENTS.md`；已存在但没有单独一行 `@AGENTS.md` 时，在文件开头加上这一行，其余内容不动；已有这一行就不改。
 - 不要把区块写进 `CLAUDE.md`；`CLAUDE.md` 里已经有 `bmadx:glossary` 或改名前的 `bmad-max:glossary` 区块时，删掉这个区块（含标记），并在汇报里说明。删除前按 `AGENTS.md` 的规则校验标记：两个标记各出现一次且开始标记在前才删；只有一个、重复或顺序颠倒时不改 `CLAUDE.md`，在汇报里说明，请用户先整理。
 
-术语区块里 BMad 版本那一条按第 2 步之后实际读到的版本写：两处技能目录（`.claude/skills`、`.agents/skills`）里 core-tools、method 的版本全是 7.2.0，就写下面区块里那一条「本项目的 BMad 固定为 v7.2.0……」；有任何一处不是（比如用户这次不升级，或两处版本不一致），改写成「本项目的 BMad 是 <各处实际版本>，不是 bmadx 核对过的 7.2.0；看板和完成钩子可能不准，升级前重跑 `/bmadx-install`」，并在汇报里说明。
+术语区块里 BMad 版本那一条按第 2 步之后实际读到的版本写：两处技能目录（`.claude/skills`、`.agents/skills`）里 core-tools、method 的版本全是 7.2.1，就写下面区块里那一条「本项目的 BMad 固定为 v7.2.1……」；有任何一处不是（比如用户这次不升级，或两处版本不一致），改写成「本项目的 BMad 是 <各处实际版本>，不是 bmadx 核对过的 7.2.1；看板和完成钩子可能不准，升级前重跑 `/bmadx-install`」，并在汇报里说明。
 
 区块内容：
 
@@ -191,7 +192,7 @@ BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项�
 
 - 术语：initiative = 专项，retrospective = 复盘，deferred = 暂缓，backlog = 待办池。
 - 要改代码时走 `bmad-build`（无人值守时走 `bmad-build-auto`），由它写 plan、记决定和暂缓；只有错别字、格式、忽略文件、配置清理这类小修小补可以直接改。用户说「直接改」时照做，并提醒这次改动不会有 plan，看板会把它列为流程外改动。
-- 「记暂缓：……」：先看是开发还是线上的事。线上的事（不用改仓库里任何文件）按下面「线上记录」用 `--type 暂缓` 记；开发的事追加到当前专项文件夹的 `deferred-work.md`，即 `{output_folder}/{active_initiative}/deferred-work.md`。两个值用 `uv run _bmad/scripts/resolve_config.py --project-root . --key core.output_folder --key core.active_initiative` 读取；输出里的 `{project-root}` 要换成项目根目录的实际路径；输出里没有 `core.active_initiative`，或它指的文件夹不存在时，改用 `{output_folder}/deferred-work.md` 并告诉用户。写在当天的 `## Deferred from: 手动记录 (YYYY-MM-DD)` 标题下（没有就在文件末尾新建），一条一个 `- ` 开头的条目；只追加，不改已有内容。
+- 「记暂缓：……」：先看是开发还是线上的事。线上的事（不用改仓库里任何文件）按下面「线上记录」用 `--type 暂缓` 记；开发的事追加到当前专项文件夹的 `deferred-work.md`，即 `{output_folder}/{active_initiative}/deferred-work.md`。两个值用 `uv run _bmad/scripts/resolve_config.py --project-root . --key core.output_folder --key core.active_initiative` 读取；输出里的 `{project-root}` 要换成项目根目录的实际路径；输出里没有 `core.active_initiative` 时，和 BMad 的 `tickets.py` 一样看 `{output_folder}` 顶层：名字以 `program-`、`initiative-`、`epic-` 开头、里面有同名 `.md` 的文件夹只有一个时，就写进那个文件夹的 `deferred-work.md`；没有或不止一个，或 `core.active_initiative` 指的文件夹不存在时，改用 `{output_folder}/deferred-work.md` 并告诉用户。写在当天的 `## Deferred from: 手动记录 (YYYY-MM-DD)` 标题下（没有就在文件末尾新建），一条一个 `- ` 开头的条目；只追加，不改已有内容。
 - 「记待办：……」：先看是开发还是线上的事。线上的事按下面「线上记录」用 `--type 待办` 记；开发的事交给 Sofia（bmad-agent-po），写成待办池 `backlog/` 里的一张工单。
 - 「记住：……」：线上的事实（哪一版在线上、线上设置的值、服务器情况）不进项目记忆，按下面「线上记录」记（只是看到的情况用 `--type 观察`，不要写成改动）；其余写进项目记忆 `{output_folder}/.memlog.md`（`output_folder` 按「记暂缓」的方法读取），不要只写进你自己的私有记忆：这个文件各 agent 共用。文件不存在时先运行 `uv run _bmad/bmadx/scripts/memlog.py init --path <文件> --field topic=项目记忆`，然后运行 `uv run _bmad/bmadx/scripts/memlog.py append --path <文件> --type <类型> --by user --text "……"`（脚本由 bmadx 自带；BMad 7 起不再有 `_bmad/scripts/memlog.py`），类型用 `decision`、`constraint`、`preference`、`fact`、`question`、`assumption` 之一。只追加：推翻旧条目时追加一条新的并写明推翻哪条，不改旧条目。必须遵守的规则不记在这里，请用户用 `bmad-project-context` 写进 `AGENTS.md`。
 - AI 替用户做的选择也记进项目记忆：用户说「跳过」「你来定」，或无人值守运行时你替用户选了会影响结果的方案，用 `--type decision --by ai`，正文写选了什么、还考虑过哪些选项、为什么这样选。用户明确跳过、你也没有替他定的问题，用 `--type question --by ai` 记下问题和可选项。只记用户会在结果里注意到的选择，纯实现细节照常写在 plan 的 `## Implementation Notes`。
@@ -219,7 +220,7 @@ BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项�
   - 本项目 AGENTS.md 还没写上线或回退命令时，先提醒用户补上，不要自己猜。
 - 「定版」：请用户输入 `/bmadx-release`（定版必须用户亲自触发）。
 - 以 `[bmadx]` 开头的定制条目（`_bmad/custom/*.toml` 里的 `persistent_facts`）由 bmadx-install 维护，重装时会被替换：项目自己的条目不要用这个前缀。
-- 本项目的 BMad 固定为 v7.2.0（提交 `c978bf8`），由 bmadx 核对过。`bmad setup` 或 `bmad` 提示有新版本时不要升级：等 bmadx 发布核对过新版本的版本后，重跑 `/bmadx-install` 升级。
+- 本项目的 BMad 固定为 v7.2.1（提交 `5b9138e`），由 bmadx 核对过。`bmad setup` 或 `bmad` 提示有新版本时不要升级：等 bmadx 发布核对过新版本的版本后，重跑 `/bmadx-install` 升级。
 - 对话和文档正文用中文，但写进 BMad 文件的字段名、状态值和行前缀（如 `status: built`、`refined: false`、`Open question:`、`Decision:`）保持英文原文：BMad 和看板的脚本按英文解析。
 <!-- /bmadx:glossary -->
 ```
@@ -255,7 +256,7 @@ bmad setup 完成后，按项目情况决定是否运行 `bmad-project-context`�
 汇报字段：
 - git：新建还是已存在
 - 两组 BMad skills 各装了几个（或已是最新）
-- core-tools、method 各自的版本号（第 6 步之后读到的）；任一个读不到或不是 7.2.0，都附上第 2 步的提醒；用户不同意升级或无人值守而跳过第 2 步时说明
+- core-tools、method 各自的版本号（第 6 步之后读到的）；任一个读不到或不是 7.2.1，都附上第 2 步的提醒；用户不同意升级或无人值守而跳过第 2 步时说明
 - `version_scheme` 的值，`_bmad/bmadx/scripts/` 下的 `memlog.py`、`ops.py` 是否装上
 - bmadx 模块（`bmod-bmadx`、bmadx-kanban、bmadx-release）是否装上
 - 四个覆盖文件：各自新建、更新还是因冲突未改；测试范围（TESTS）、两项审查和线上规则（OPS）是否写入

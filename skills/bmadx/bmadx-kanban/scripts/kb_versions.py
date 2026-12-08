@@ -151,6 +151,30 @@ def suggest_bump(last_tag: str, entries: dict, breaking: list, base: str = "") -
     return bump, f"{prefix}{major}.{minor}.{patch}"
 
 
+def installed_modules(root: Path) -> str:
+    """项目里装的 bmadx 和 BMad 版本，如「bmadx 0.3.2 · BMad 7.2.0」；都找不到返回空串。
+
+    读 .claude/skills、.agents/skills 等客户端目录下的 bmod-<code>/bmod.toml。
+    各客户端装的版本不一致时，在后面注明其余目录的版本。
+    """
+    import tomllib
+    found: dict[str, dict[str, str]] = {}  # code -> {客户端目录: version}
+    for b in sorted(root.glob(".*/skills/bmod-*/bmod.toml")):
+        with contextlib.suppress(tomllib.TOMLDecodeError, OSError):
+            meta = tomllib.loads(read(b)).get("bmod", {})
+            if meta.get("code") and meta.get("version"):
+                found.setdefault(str(meta["code"]), {})[b.parts[-4]] = str(meta["version"])
+    parts = []
+    for code, label in (("bmadx", "bmadx"), ("method", "BMad")):
+        by_dir = found.get(code)
+        if not by_dir:
+            continue
+        main = by_dir.get(".claude") or next(iter(by_dir.values()))
+        others = [f"{d} 里是 {v}" for d, v in by_dir.items() if v != main]
+        parts.append(f"{label} {main}" + (f"（{'，'.join(others)}）" if others else ""))
+    return " · ".join(parts)
+
+
 def project_version(root: Path) -> tuple[str, str]:
     """读项目版本号文件，返回 (版本号, 文件名)；找不到返回 ("", "")。"""
     import tomllib

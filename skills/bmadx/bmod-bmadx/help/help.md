@@ -14,3 +14,7 @@ bmadx 给 BMad Method 加上看板和发版。技能正文是简体中文。
 `bmad-build` 和 `bmad-retrospective` 完成后自动刷新看板，靠的是全局技能 `bmadx-install` 写的 `_bmad/custom/` 覆盖；没装过时建议用户在项目里运行 `/bmadx-install`。
 
 线上记录：项目根目录的 `OPS.md` 记哪一版何时上线、线上设置改动、服务器操作和线上待办，由 `_bmad/bmadx/scripts/ops.py` 维护（先进队列，在 main 上、工作区干净时提交）。改线上设置不建工单；看板第七部分展示线上版本和线上待办。
+
+中文速查（按需读取，不随每次帮助加载）：
+- `bmadx/bmad-commands-zh`：BMad 和 bmadx 每个命令（技能）做什么、怎么叫、产出什么。
+- `bmadx/doc-templates-zh`：BMad 有哪些文档模板、各自写什么、找谁写、不适合什么。

@@ -38,7 +38,7 @@ npx skills add meihao86/bmadmax/skills/bmadx/bmadx-install --list
 `/bmadx-install` 会依次：
 
 - 初始化 git（已是仓库就跳过）
-- 按 bmadx 核对过的固定版本安装 BMad 的 core-tools 与 method（现在是 BMad v7.2.0，按提交号安装）；项目里已经装了别的版本时，先问你要不要升级
+- 按 bmadx 核对过的固定版本安装 BMad 的 core-tools 与 method（现在是 BMad v7.2.1，按提交号安装）；项目里已经装了别的版本时，先问你要不要升级
 - 把 bmadx 模块（模块记录 `bmod-bmadx`、`bmadx-kanban`、`bmadx-release`）装进项目
 - 按客户端指定实现子代理的模型和 medium 思考程度：Claude Code 用 sonnet，Codex 用 terra，Antigravity 用 hydrogen，其他客户端沿用当前会话的模型；指定的模型不可用时也沿用当前会话的模型
 - 让 `bmad-build` 与 `bmad-retrospective` 完成后自动刷新看板
