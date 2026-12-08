@@ -14,6 +14,7 @@ from kb_common import (
     is_plan,
     read,
     rel,
+    remote_name,
     skipped,
     split_frontmatter,
 )
@@ -35,7 +36,8 @@ OUTPUT_DIRS = {"backlog", "party-mode", "raw", "notes", "archive"}
 OUTPUT_FILES = {"deferred-work.md", ".memlog.md", "kanban.md"}
 MERGE_CHECK_CAP = 50  # 最多检查几个合并提交
 OFF_FLOW_CAP = 20  # 流程外改动最多列几条
-OPS_FILE = "OPS.md"  # 线上记录（ops.py 维护）
+# 记账文件：测试环境记录 STAGING-LOG.md（envlog.py 维护），以及 0.3.x 的线上记录 OPS.md（历史提交里还有）
+LEDGER_FILES = {"STAGING-LOG.md", "OPS.md"}
 
 
 def releasable(fm: dict, done_plans: set, f: str) -> bool:
@@ -72,16 +74,16 @@ def read_log(root: Path, rng: str) -> list[dict]:
 
 
 def output_matcher(root: Path, out_dir: Path) -> Callable[[str], bool]:
-    """返回判断「相对项目根目录的路径是不是 BMad 产出或记账文件」的函数。线上记录 OPS.md 也算记账文件：
+    """返回判断「相对项目根目录的路径是不是 BMad 产出或记账文件」的函数。测试环境记录 STAGING-LOG.md 和旧的 OPS.md 也算记账文件：
     只改了它的提交不算对外改动，也不算流程外改动。"""
     if out_dir == root:  # 产出目录就是项目根目录：按名字认出 BMad 产出
         def in_out(x: str) -> bool:
             parts = Path(x).parts
-            return x == OPS_FILE or is_plan(Path(x)) or Path(x).name in OUTPUT_FILES or bool(parts) and (
+            return x in LEDGER_FILES or is_plan(Path(x)) or Path(x).name in OUTPUT_FILES or bool(parts) and (
                 parts[0].startswith(CONTAINER_PREFIXES) or parts[0] in OUTPUT_DIRS)
         return in_out
     out_rel = rel(root, out_dir).rstrip("/") + "/"
-    return lambda x: x == OPS_FILE or (x + "/").startswith(out_rel)
+    return lambda x: x in LEDGER_FILES or (x + "/").startswith(out_rel)
 
 
 def release_branch(root: Path) -> tuple[str, str] | None:
@@ -90,7 +92,8 @@ def release_branch(root: Path) -> tuple[str, str] | None:
         sha = git(root, "rev-parse", "-q", "--verify", f"{ref}^{{commit}}")
         if sha:
             return ref.rsplit("/", 1)[1], sha.strip()
-    head = (git(root, "symbolic-ref", "-q", "refs/remotes/origin/HEAD") or "").strip()
+    remote = remote_name(root)
+    head = (git(root, "symbolic-ref", "-q", f"refs/remotes/{remote}/HEAD") or "").strip() if remote else ""
     if head:
         sha = git(root, "rev-parse", "-q", "--verify", f"{head}^{{commit}}")
         if sha:

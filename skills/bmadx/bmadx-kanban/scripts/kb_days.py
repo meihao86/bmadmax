@@ -1,7 +1,7 @@
 """日期方案按天分组：看板的「还有几天没定版」和定版的 release-plan 用同一套算法，两边结果一致。
 
 只看发布分支的第一父链（合并进来的分支按合并那天算），按提交时间的本地日期分天。
-只改 BMad 产出、只改线上记录 OPS.md、定版提交（chore(release)）都不算对外改动：
+只改 BMad 产出、只改测试环境记录 STAGING-LOG.md（或 0.3.x 的 OPS.md）、定版提交（chore(release)）都不算对外改动：
 它们不让某一天成为一个版本，也不决定标签打在哪个提交上。"""
 
 from __future__ import annotations

@@ -56,8 +56,9 @@ def semver_key(tag: str) -> tuple | None:
     return int(m.group(2)), int(m.group(3)), int(m.group(4)), 0 if pre else 1, ids
 
 
-def date_key(tag: str) -> tuple[int, int, int, int] | None | bool:
-    """日期 tag 的排序键 (年, 月, 日, 序号)。新旧两种写法同一天的键相同、共用序号。
+def date_key(tag: str) -> tuple[int, int, int, int, int] | None | bool:
+    """日期 tag 的排序键 (年, 月, 日, 序号, 格式位)：格式位旧写法 vYYYY 是 0、新写法 vYY 是 1，同一天同序号时旧写法在前
+    （接口约定 v2 第 2.2 节，和 bmadops 一致）。新旧两种写法共用序号：比较序号时只看前四位。
     形似日期但日子不存在（v26.13.01、v24.02.30）时返回 False；不像日期时返回 None。"""
     m = DATE_TAG_RE.match(tag)
     if not m:
@@ -67,7 +68,7 @@ def date_key(tag: str) -> tuple[int, int, int, int] | None | bool:
         dt.date(year, int(m.group(2)), int(m.group(3)))
     except ValueError:
         return False
-    return year, int(m.group(2)), int(m.group(3)), int(m.group(4) or 0)
+    return year, int(m.group(2)), int(m.group(3)), int(m.group(4) or 0), 0 if len(m.group(1)) == 4 else 1
 
 
 def classify_tags(tags: list[str], scheme: str = "") -> dict:
@@ -206,3 +207,8 @@ def project_version(root: Path) -> tuple[str, str]:
             if v:
                 return str(v), rel(root, b)
     return "", ""
+
+
+def normalize_tag(tag: str) -> str:
+    """接口约定 v2 第 1.2 节第 4 步：没有 v 前缀的补上，其余原样（年份位数保留）。"""
+    return tag if tag.startswith("v") else f"v{tag}"

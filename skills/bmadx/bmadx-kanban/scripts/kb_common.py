@@ -243,3 +243,9 @@ def git(root: Path, *args: str) -> str | None:
     if r is None:
         raise GitTimeout(" ".join(args[:2]))
     return r.stdout if r.returncode == 0 else None
+
+
+def remote_name(root: Path) -> str:
+    """远端名：有 origin 用 origin，否则用第一个远端；没有远端时返回空串。envlog.py 单独运行，自带一份同样的规则。"""
+    remotes = (git(root, "remote") or "").split()
+    return "origin" if "origin" in remotes else (remotes[0] if remotes else "")

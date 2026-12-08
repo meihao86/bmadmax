@@ -1,15 +1,22 @@
-"""按日期定版（version_scheme = date）：release-plan 列出还没定版的日子和每天的提交，release-apply 按确认过的计划
-打标签、写 CHANGELOG.md、只提交这一个文件，不推送。
+"""按日期定版（version_scheme = date）：release-plan 列出还没定版的日子、每天的提交和还开着的「上正式」，
+release-apply 按确认过的计划打标签、写 CHANGELOG.md 和 STAGING-LOG.md（选中的「上正式」写进「升级注意」并记「完成」，
+队列里的测试环境记录一起写进去），运营者同意时连 README.md 一起，提交这几个文件，不推送。
+只有「上正式」、没有代码改动时，按今天生成一天的版本。
 
 标签打在哪：更早的日子打在当天最后一个对外改动的提交上，版本说明写进标签注释；最新的一天打在这次的
 CHANGELOG 提交上，这样最新标签里的 CHANGELOG 是完整的。分天的算法见 kb_days.py，和看板的「还有几天没定版」一致。
 
 执行（第一次）：先做完全部检查和计算，再动手：重算计划并逐项比对（日期、标签名、指向的提交），核对本地和远端标签，
 算好新的 CHANGELOG（结构判断不了就拒绝），这些都通过才开始打标签。确认过的内容（每天的标签和提交、说明的摘要、
-分支、远端、预期的 CHANGELOG 内容）原子写进 .git/bmadx/release-state.json。
+分支、远端、每个要写的文件写之前的哈希和要写成的完整内容、生成好的「完成」记录、选中的队列记录）原子写进
+.git/bmadx/release-state.json，之后才写文件。
 续跑：只能用同一份确认过的内容（release-apply --resume），重做前置检查，重查剩下的标签在远端有没有被占用；
-认「定版提交已经完成」时比对提交里 CHANGELOG 的实际内容。最新的标签打好后才删进度文件。
-定版和 ops.py 共用同一把仓库锁。"""
+每个文件判断是原样（照存的内容写）、已是预期内容（跳过）还是被别人改过（停下）；认「定版提交已经完成」时比对
+提交里每个文件的实际内容。最新的标签打好后才清掉已经进了定版提交的队列记录，最后删进度文件。
+
+semver 方案的定版由技能按步骤做，脚本只提供 staging-close（把「上正式」的「完成」和队列记录写进 STAGING-LOG.md）、
+staging-cleanup（提交后清队列）和 tag-check（标签归一化后有没有被占用）。
+定版和 envlog.py 共用同一把仓库锁。"""
 
 from __future__ import annotations
 
@@ -22,17 +29,33 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-import ops
-from kb_common import GitTimeout, is_plan, read, rel, run, skipped, split_frontmatter
+import envlog
+from kb_common import (
+    GitTimeout,
+    is_plan,
+    read,
+    rel,
+    remote_name,
+    run,
+    skipped,
+    split_frontmatter,
+)
 from kb_days import day_groups, on_first_parent
 from kb_docs import KNOWN_TEMPLATES
 from kb_unreleased import output_matcher, release_branch
-from kb_versions import classify_tags, date_key, last_version_tag
+from kb_versions import classify_tags, date_key, last_version_tag, normalize_tag
 
 ACTIVE_PLAN_STATUSES = ("in-progress", "in-review")  # 正在构建的 plan
 UNRELEASED_NAMES = ("未发布", "[Unreleased]", "Unreleased")
 REMOTE_TIMEOUT = 20
 CHANGELOG = "CHANGELOG.md"
+STAGING = envlog.LOG_FILE
+README = "README.md"
+UPGRADE = "升级注意"
+BREAKING = "破坏性变更"
+H3_RE = re.compile(r"^ {0,3}###[ \t]+(.*?)[ \t#]*$")
+UPGRADE_ITEM_RE = re.compile(r"^- \[[^\]\n]+\] \S")
+SCOPE_RE = re.compile(r"^[^\[\]\n]+$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 H2_RE = re.compile(r"^ {0,3}##(?=[ \t]|$)(?!#)")  # 二级 ATX 标题：行首最多 3 个空格
 FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
@@ -124,8 +147,7 @@ def next_tag(day: str, existing: list[str]) -> str:
 
 def remote_info(root: Path) -> tuple[str, str]:
     """(远端名, 推送地址)；没有远端时返回 ("", "")。"""
-    remotes = g(root, "remote", check=False).split()
-    name = "origin" if "origin" in remotes else (remotes[0] if remotes else "")
+    name = remote_name(root)
     url = g(root, "remote", "get-url", "--push", name, check=False).strip() if name else ""
     return name, url
 
@@ -152,16 +174,31 @@ def remote_tags(root: Path, url: str) -> tuple[dict, str]:
     return tags, ""
 
 
+def tag_clashes(names: list[str], existing: list[str]) -> list[str]:
+    """要打的标签归一化后（补 v）和已有标签相同的（接口约定 v2 第 1.2 节）：如已有 1.2.0 时不能打 v1.2.0。"""
+    norm: dict[str, list[str]] = {}
+    for t in existing:
+        norm.setdefault(normalize_tag(t), []).append(t)
+    return [f"{n}（已有 {'、'.join(sorted(norm[normalize_tag(n)]))}）" for n in names if normalize_tag(n) in norm]
+
+
 def check_tags_free(root: Path, names: list[str], url: str) -> list[str]:
-    """标签名在本地和远端都还没被占用；返回远端核对的警告（连不上时）。"""
-    local = [t for t in names if tag_target(root, t)]
+    """标签名归一化后在本地和远端都还没被占用；返回远端核对的警告（连不上时）。"""
+    local = tag_clashes(names, g(root, "tag", "-l").split())
     if local:
-        raise ReleaseError(f"本地已经有同名标签（不在发布分支上）：{'、'.join(local)}", 2)
+        raise ReleaseError(f"本地已经有同名（或只差 v 前缀）的标签：{'、'.join(local)}", 2)
     remote, why = remote_tags(root, url)
-    clash = [t for t in names if t in remote]
+    clash = tag_clashes(names, list(remote))
     if clash:
-        raise ReleaseError(f"远端已经有同名标签：{'、'.join(clash)}。先 git fetch --tags 同步再定版", 2)
+        raise ReleaseError(f"远端已经有同名（或只差 v 前缀）的标签：{'、'.join(clash)}。先 git fetch --tags 同步再定版", 2)
     return [why] if why else []
+
+
+def tag_check(root: Path, tag: str) -> dict:
+    """semver 定版用：这个标签名归一化后在本地和远端有没有被占用。"""
+    _, url = remote_info(root)
+    warnings = check_tags_free(root, [tag], url)
+    return {"ok": True, "tag": tag, "remote_checked": bool(url) and not warnings, "warnings": warnings}
 
 
 def h2_name(line: str) -> str | None:
@@ -267,8 +304,9 @@ def parse_since(root: Path, ref: str, since: str) -> tuple[str, str]:
     return sha, ""
 
 
-def compute(root: Path, out_dir: Path, scheme: str, since: str, ref: str) -> dict:
-    """按当前仓库算出计划（不做前置检查）。plan 和 apply 都用它，保证两边一致。"""
+def compute(root: Path, out_dir: Path, scheme: str, since: str, ref: str, promote_only: bool = False) -> dict:
+    """按当前仓库算出计划（不做前置检查）。plan 和 apply 都用它，保证两边一致。
+    promote_only：没有可定版的日子、只为「上正式」定版时，按今天生成一天（标签打在这次的定版提交上）。"""
     try:
         tags = tag_map(root, ref)
         cls = classify_tags(list(tags), scheme)
@@ -295,6 +333,10 @@ def compute(root: Path, out_dir: Path, scheme: str, since: str, ref: str) -> dic
         t = next_tag(d["date"], existing)
         existing.append(t)
         planned.append({**d, "tag": t})
+    if not planned and promote_only:
+        today = dt.date.today().isoformat()
+        planned.append({"date": today, "sha": ref, "commits": [], "promote_only": True,
+                        "tag": next_tag(today, existing)})
     if planned:
         planned[-1]["latest"] = True
     return {"tags": tags, "cls": cls, "last": last, "days": planned}
@@ -333,25 +375,50 @@ def pending_state(root: Path) -> dict | None:
     return state
 
 
+def promote_candidates(root: Path) -> tuple[list[dict], int, list[str]]:
+    """还开着的「上正式」（发布分支上已提交的和队列里的），队列里的记录条数，警告。"""
+    try:
+        recs, pending, warns = envlog.load_all(root)
+    except envlog.OpsError as e:
+        return [], 0, [str(e)]
+    committed = envlog.load_committed(root)
+    corrected = envlog.corrected_ids(committed + pending)
+    queued = {r["id"] for r in pending}
+    out = [{k: r.get(k) for k in ("id", "time", "object", "content", "reason")}
+           | {"queued": r["id"] in queued, "corrected": r["id"] in corrected}
+           for r in envlog.open_items(committed + pending) if r["type"] == "上正式"]
+    if len(committed) < len(recs):
+        warns.append(f"工作区的 {STAGING} 里有发布分支上没提交的记录：定版只认发布分支上的")
+    return out, len(pending), warns
+
+
 def release_plan(root: Path, out_dir: Path, scheme: str, since: str = "") -> dict:
     state = pending_state(root)
     if state:
         raise ReleaseError(f"还有一次没做完的定版（{'、'.join(t[1] for t in state['days'])}）：先运行 "
                            "release-apply --resume 接着做完，再生成新计划", 2)
     name, ref = preflight(root, scheme)
+    candidates, pending, swarns = promote_candidates(root)
     c = compute(root, out_dir, scheme, since, ref)
+    promote_only = not c["days"] and bool(candidates)
+    if promote_only:
+        c = compute(root, out_dir, scheme, since, ref, promote_only=True)
     remote, url = remote_info(root)
-    warnings = list(c["cls"]["warnings"]) + check_tags_free(root, [d["tag"] for d in c["days"]], url)
-    try:
-        _, pending, _ = ops.load_all(root)
-    except ops.OpsError:
-        pending = []
+    warnings = list(c["cls"]["warnings"]) + check_tags_free(root, [d["tag"] for d in c["days"]], url) + swarns
+    readme = root / README
     return {"ok": True, "release_branch": name, "release_commit": ref, "last_tag": c["last"], "since": since,
-            "days": c["days"], "unreleased_notes": unreleased_notes(root),
+            "days": c["days"], "promote_only": promote_only, "promote_candidates": candidates,
+            "unreleased_notes": unreleased_notes(root),
             "changelog_exists": (root / CHANGELOG).is_file(), "active_plans": active_plans(root, out_dir),
-            "ops_pending": len(pending), "remote": remote, "remote_checked": bool(url) and not any(
+            "staging_pending": pending, "readme_sha256": sha256_of(readme) if readme.is_file() else None,
+            "remote": remote, "remote_checked": bool(url) and not any(
                 w.startswith(("连不上远端", "读不到远端")) for w in warnings),
             "token": fingerprint(ref, name, c["tags"], c["days"]), "warnings": warnings}
+
+
+def sha256_of(p: Path) -> str | None:
+    """文件内容的哈希；文件不存在时为 None。"""
+    return hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else None
 
 
 def check_notes(text: object, tag: str) -> str:
@@ -364,7 +431,38 @@ def check_notes(text: object, tag: str) -> str:
         raise ReleaseError(f"{tag} 的版本说明里有没闭合的代码块")
     if any(i not in fenced and (h2_name(ln) is not None or ln.lstrip().startswith("# ")) for i, ln in enumerate(lines)):
         raise ReleaseError(f"{tag} 的版本说明里不能有一级、二级标题：分类用 ### 新增 这样的三级标题")
+    h3 = [(i, m.group(1).strip()) for i, ln in enumerate(lines) if i not in fenced and (m := H3_RE.match(ln))]
+    names = [n for _, n in h3]
+    if UPGRADE in names[1:] or names.count(UPGRADE) > 1:
+        raise ReleaseError(f"{tag} 的版本说明里「{UPGRADE}」必须是第一个小节，并且只有一个（接口约定第 1.3 节）")
+    if BREAKING in names and names.index(BREAKING) > (1 if names[:1] == [UPGRADE] else 0):
+        raise ReleaseError(f"{tag} 的版本说明里「{BREAKING}」要紧跟在「{UPGRADE}」后面，或者是第一个小节")
+    if names[:1] == [UPGRADE]:
+        end = h3[1][0] if len(h3) > 1 else len(lines)
+        bad = [ln for ln in lines[h3[0][0] + 1:end] if ln.strip() and not UPGRADE_ITEM_RE.match(ln)]
+        if bad:
+            raise ReleaseError(f"{tag} 的「{UPGRADE}」每条要写成「- [范围] 要做的事」：{bad[0].strip()[:60]}")
     return text
+
+
+def with_upgrades(notes: str, items: list[str]) -> str:
+    """把「上正式」条目放进「升级注意」：已有这一节就接在它末尾，没有就新建在第一个小节前面（没有小节时放在最后）。"""
+    if not items:
+        return notes
+    lines = notes.splitlines()
+    fenced, _ = scan_fences(lines)
+    h3 = [i for i, ln in enumerate(lines) if i not in fenced and H3_RE.match(ln)]
+    if h3 and H3_RE.match(lines[h3[0]]).group(1).strip() == UPGRADE:
+        nxt = h3[1] if len(h3) > 1 else len(lines)
+        end = nxt
+        while end > h3[0] + 1 and not lines[end - 1].strip():
+            end -= 1
+        rest = [""] + lines[nxt:] if nxt < len(lines) else []
+        return "\n".join(lines[:end] + items + rest).strip("\n")
+    block = [f"### {UPGRADE}", "", *items]
+    if h3:
+        return "\n".join(lines[:h3[0]] + block + [""] + lines[h3[0]:]).strip("\n")
+    return "\n".join(lines + ([""] if lines else []) + block).strip("\n")
 
 
 def validate_plan(plan: object) -> list[dict]:
@@ -388,21 +486,73 @@ def validate_plan(plan: object) -> list[dict]:
         d["notes"] = check_notes(d.get("notes"), d["tag"])
     if not isinstance(plan.get("token"), str) or not isinstance(plan.get("since", ""), str):
         raise ReleaseError("计划格式不对：缺 token")
+    tags = {d["tag"] for d in days}
+    promote = plan.get("promote") or []
+    if not isinstance(promote, list):
+        raise ReleaseError("计划格式不对：promote 应该是列表")
+    seen = set()
+    for it in promote:
+        if not isinstance(it, dict) or not all(isinstance(it.get(k), str) for k in ("id", "tag", "scope", "text")):
+            raise ReleaseError("计划格式不对：promote 的每一项都要有 id、tag、scope、text")
+        if not envlog.ID_RE.match(it["id"]) or it["id"] in seen:
+            raise ReleaseError(f"promote 里的编号 {it['id']!r} 不对或重复")
+        seen.add(it["id"])
+        if it["tag"] not in tags:
+            raise ReleaseError(f"{it['id']} 要归到的 {it['tag']} 不在这次定版的标签里")
+        it["scope"], it["text"] = envlog.normalize(it["scope"]), envlog.normalize(it["text"])
+        if not it["scope"] or not SCOPE_RE.match(it["scope"]) or not it["text"]:
+            raise ReleaseError(f"{it['id']} 的范围或要做的事是空的，或范围里有方括号")
+        if envlog.find_secret({"text": it["text"]}):
+            raise ReleaseError(f"{it['id']} 要做的事里像是密钥、密码或令牌的真实值：环境变量只写变量名")
+    if plan.get("promote_only") and not promote:
+        raise ReleaseError("这次只为「上正式」定版，但计划里没有选中任何「上正式」")
+    readme = plan.get("readme")
+    if readme is not None and not (isinstance(readme, dict) and isinstance(readme.get("text"), str)
+                                   and (readme.get("base_sha256") is None or isinstance(readme["base_sha256"], str))):
+        raise ReleaseError("计划格式不对：readme 要有 text 和 base_sha256（release-plan 给的 readme_sha256）")
     return days
 
 
-def safe_target(root: Path) -> Path:
-    """CHANGELOG.md 必须是仓库里的普通文件（或还不存在），不跟随符号链接读写。"""
-    p = root / CHANGELOG
+def safe_target(root: Path, name: str = CHANGELOG) -> Path:
+    """要写的文件必须是仓库里的普通文件（或还不存在），不跟随符号链接读写。"""
+    p = root / name
     if p.is_symlink() or (p.exists() and not p.is_file()):
-        raise ReleaseError(f"{CHANGELOG} 是符号链接或不是普通文件：请改成普通文件后再定版", 2)
+        raise ReleaseError(f"{name} 是符号链接或不是普通文件：请改成普通文件后再定版", 2)
     return p
+
+
+def staging_content(root: Path, closes: list[tuple[str, str]], now: dt.datetime) -> tuple[bytes | None, bytes | None,
+                                                                                               list[dict], list[dict]]:
+    """要写的 STAGING-LOG.md：队列里的记录，加上每个 (编号, 标签) 的「完成」。调用方持有仓库锁。
+    返回 (写之前的内容, 要写成的内容, 写进去的队列记录, 生成的「完成」)；什么都不用写时后两个内容是 None。"""
+    try:
+        warns: list[str] = []
+        pending = envlog.read_queue(envlog.queue_dir(root), warns)
+        _, todo = envlog.check_pending(root, pending)
+        committed = envlog.load_committed(root)
+    except envlog.OpsError as e:
+        raise ReleaseError(f"测试环境记录有问题：{e}", 2) from None
+    opens = {r["id"] for r in envlog.open_items(committed + todo) if r["type"] == "上正式"}
+    missing = [i for i, _ in closes if i not in opens]
+    if missing:
+        raise ReleaseError(f"{'、'.join(missing)} 不是还开着的「上正式」（只认发布分支上已提交的和队列里的）")
+    taken = {r["id"] for r in committed + pending}
+    made = []
+    for rid, tag in closes:
+        rec = envlog.make_record("完成", {"ref": rid, "result": f"已交给 {tag}"}, now, taken)
+        taken.add(rec["id"])
+        made.append(rec)
+    p = safe_target(root, STAGING)
+    old = p.read_bytes() if p.exists() else None
+    if not todo and not made:
+        return old, None, [], []
+    return old, envlog.appended(old, todo + made), todo, made
 
 
 def release_apply(root: Path, out_dir: Path, scheme: str, plan: object | None) -> dict:
     """plan 为 None 表示 --resume：用进度文件里确认过的内容接着做。"""
     days = None if plan is None else validate_plan(plan)
-    with ops.locked(bmadx_dir(root)):
+    with envlog.locked(bmadx_dir(root)):
         return _apply(root, out_dir, scheme, plan, days)
 
 
@@ -418,23 +568,40 @@ def _apply(root: Path, out_dir: Path, scheme: str, plan: dict | None, days: list
         if plan is None:
             raise ReleaseError("没有要接着做的定版（找不到进度文件）")
         name, ref = preflight(root, scheme)
-        c = compute(root, out_dir, scheme, plan.get("since", ""), ref)
+        c = compute(root, out_dir, scheme, plan.get("since", ""), ref, promote_only=bool(plan.get("promote_only")))
         if ref != plan.get("release_commit") or name != plan.get("release_branch") \
                 or fingerprint(ref, name, c["tags"], c["days"]) != plan.get("token") \
                 or triplets(days) != triplets(c["days"]):
             raise ReleaseError("生成计划之后发布分支、标签或计划内容变了：重新运行 release-plan", 2)
         remote, url = remote_info(root)
         warnings = check_tags_free(root, [d["tag"] for d in days], url)
+        promote = plan.get("promote") or []
+        notes = {d["tag"]: with_upgrades(d["notes"], [f"- [{it['scope']}] {it['text']}（{it['id']}）"
+                                                      for it in promote if it["tag"] == d["tag"]]) for d in days}
+        for tag, text in notes.items():
+            check_notes(text, tag)
         p = safe_target(root)
-        new = new_changelog(p.read_bytes() if p.exists() else None, [(d["tag"], d["notes"]) for d in days])
+        old_cl = p.read_bytes() if p.exists() else None
+        new = new_changelog(old_cl, [(d["tag"], notes[d["tag"]]) for d in days])
+        files = {CHANGELOG: file_entry(old_cl, new)}
+        old_st, new_st, queued, made = staging_content(root, [(it["id"], it["tag"]) for it in promote],
+                                                       dt.datetime.now().astimezone())
+        if new_st is not None:
+            files[STAGING] = file_entry(old_st, new_st)
+        readme = plan.get("readme")
+        if readme is not None:
+            rp = safe_target(root, README)
+            old_rd = rp.read_bytes() if rp.exists() else None
+            if (hashlib.sha256(old_rd).hexdigest() if old_rd is not None else None) != readme.get("base_sha256"):
+                raise ReleaseError(f"{README} 在生成计划之后变了：重新运行 release-plan，按新内容重新起草", 2)
+            files[README] = file_entry(old_rd, readme["text"].encode("utf-8"))
         state = {"token": plan["token"], "branch": name, "release_commit": ref, "days": triplets(days),
-                 "notes": {d["tag"]: d["notes"] for d in days}, "notes_digest": notes_digest(days),
-                 "remote": remote, "remote_url": url, "changelog_sha256": hashlib.sha256(new).hexdigest(),
-                 "changelog_new": new.decode("utf-8", errors="surrogateescape"), "tags": {},
-                 "changelog_commit": "", "warnings": warnings}
+                 "notes": notes, "notes_digest": notes_digest(days),
+                 "remote": remote, "remote_url": url, "files": files, "promoted": [it["id"] for it in promote],
+                 "queued": queued, "closes": made, "tags": {}, "changelog_commit": "", "warnings": warnings}
 
     def save() -> None:
-        ops.atomic_write(sf, json.dumps(state, ensure_ascii=False).encode("utf-8"), tmp_dir(root))
+        envlog.atomic_write(sf, json.dumps(state, ensure_ascii=False).encode("utf-8"), tmp_dir(root))
 
     try:
         save()
@@ -460,14 +627,53 @@ def _apply(root: Path, out_dir: Path, scheme: str, plan: dict | None, days: list
             make_tag(root, tag, state["changelog_commit"], state["notes"][tag])
         state["tags"][tag] = state["changelog_commit"]
         save()
+        state["staging_cleared"] = clear_queue(root, state.get("queued", []))
         sf.unlink(missing_ok=True)
     except OSError as e:
         raise ReleaseError(f"定版中途出错（{e}）：已完成的步骤记在 {sf}，问题解决后运行 release-apply --resume", 2) from e
     remote, branch = state["remote"], state["branch"]
     refspecs = [f"refs/heads/{branch}:refs/heads/{branch}"] + [f"refs/tags/{t}:refs/tags/{t}" for t in state["tags"]]
     return {"ok": True, "tags": state["tags"], "changelog_commit": state["changelog_commit"][:7], "remote": remote,
+            "files": sorted(state["files"]), "promoted": state.get("promoted", []),
+            "staging_recorded": [r["id"] for r in state.get("queued", []) + state.get("closes", [])],
+            "staging_cleared": state.get("staging_cleared", []),
             "push": f"git push --atomic {remote} " + " ".join(refspecs) if remote else "",
             "warnings": state.get("warnings", [])}
+
+
+def file_entry(old: bytes | None, new: bytes) -> dict:
+    """进度文件里一个要写的文件：写之前的哈希（不存在为 None）、要写成的完整内容和它的哈希。"""
+    return {"before": hashlib.sha256(old).hexdigest() if old is not None else None,
+            "after": hashlib.sha256(new).hexdigest(), "content": new.decode("utf-8", errors="surrogateescape")}
+
+
+def file_state(root: Path, name: str, entry: dict) -> str:
+    """original（还没写）、done（已是预期内容）或 changed（被别人改过）。"""
+    cur = sha256_of(safe_target(root, name))
+    if cur == entry["after"]:
+        return "done"
+    return "original" if cur == entry["before"] else "changed"
+
+
+def clear_queue(root: Path, queued: list[dict]) -> list[str]:
+    """定版提交里确实有、内容一致的队列记录才清掉；之后才进队列的保留。调用方持有仓库锁。"""
+    if not queued:
+        return []
+    landed = {r["id"]: r for r in envlog.load_committed(root)}
+    q = envlog.queue_dir(root)
+    cleared = []
+    for r in queued:
+        if r["id"] in landed and envlog.same_record(r, landed[r["id"]]):
+            f = q / f"{r['id']}.json"
+            if f.is_file():
+                try:
+                    same = envlog.same_record(json.loads(f.read_text(encoding="utf-8")), r)
+                except (OSError, json.JSONDecodeError):
+                    same = False
+                if same:
+                    f.unlink(missing_ok=True)
+            cleared.append(r["id"])
+    return cleared
 
 
 def make_tag(root: Path, tag: str, sha: str, notes: str) -> None:
@@ -489,14 +695,17 @@ def adopt_commit(root: Path, state: dict) -> None:
     if state["changelog_commit"] or head == state["release_commit"]:
         return
     parent = g(root, "rev-parse", "-q", "--verify", "HEAD^1", check=False).strip()
-    files = g(root, "show", "--relative", "--name-only", "--format=", "HEAD").split()
+    files = g(root, "show", "--relative", "--name-only", "--format=", "HEAD").splitlines()
     subject = g(root, "log", "-1", "--format=%s").strip()
     prefix = g(root, "rev-parse", "--show-prefix").strip()
-    content = git_bytes(root, "show", f"HEAD:{prefix}{CHANGELOG}")
-    if parent == state["release_commit"] and files == [CHANGELOG] \
-            and subject == f"chore(release): 定版 {state['days'][-1][1]}" and content is not None \
-            and hashlib.sha256(content).hexdigest() == state["changelog_sha256"]:
-        state["changelog_commit"] = head
+    if parent != state["release_commit"] or sorted(files) != sorted(state["files"]) \
+            or subject != f"chore(release): 定版 {state['days'][-1][1]}":
+        return
+    for name, entry in state["files"].items():
+        content = git_bytes(root, "show", f"HEAD:{prefix}{name}")
+        if content is None or hashlib.sha256(content).hexdigest() != entry["after"]:
+            return
+    state["changelog_commit"] = head
 
 
 def preflight_resume(root: Path, scheme: str, state: dict) -> None:
@@ -509,8 +718,12 @@ def preflight_resume(root: Path, scheme: str, state: dict) -> None:
         raise ReleaseError(f"上一次没做完的定版在 {state.get('branch')} 分支上，当前在 {branch or '游离 HEAD'}：先切回去", 2)
     if Path(g(root, "rev-parse", "--absolute-git-dir").strip()).joinpath("index.lock").exists():
         raise ReleaseError("git 正在被别的操作占用（index.lock）：稍后再接着定版", 2)
-    if g(root, "status", "--porcelain").strip():
-        raise ReleaseError("工作区有未提交的改动：先处理再接着定版", 2)
+    prefix = g(root, "rev-parse", "--show-prefix").strip()
+    allowed = {prefix + n for n in state["files"]}
+    dirty = {ln[3:] for ln in g(root, "status", "--porcelain", "--untracked-files=all").splitlines() if ln.strip()}
+    if dirty - allowed or any(file_state(root, n, e) == "changed" for n, e in state["files"].items()
+                              if prefix + n in dirty):
+        raise ReleaseError("工作区有不是这次定版写的改动：先处理再接着定版（定版自己写的文件不用动）", 2)
     adopt_commit(root, state)
     head = g(root, "rev-parse", "HEAD").strip()
     if head not in (state["release_commit"], state.get("changelog_commit")):
@@ -520,7 +733,7 @@ def preflight_resume(root: Path, scheme: str, state: dict) -> None:
     if url != state.get("remote_url"):
         raise ReleaseError("远端地址和上次确认时不一样了：请人工核对后再接着定版", 2)
     remote, why = remote_tags(root, url)
-    clash = [t for t in remaining if t in remote]
+    clash = tag_clashes(remaining, list(remote))
     if clash:
         raise ReleaseError(f"远端已经有同名标签：{'、'.join(clash)}。请人工核对后再处理", 2)
     if why:
@@ -528,29 +741,71 @@ def preflight_resume(root: Path, scheme: str, state: dict) -> None:
 
 
 def commit_changelog(root: Path, state: dict) -> None:
-    p = safe_target(root)
-    old = p.read_bytes() if p.exists() else None
-    new = state["changelog_new"].encode("utf-8", errors="surrogateescape")
-    ops.atomic_write(p, new, tmp_dir(root))
+    """按进度文件写好每个文件（原样的才写，已是预期内容的跳过，被别人改过的停下），只提交这几个文件。"""
+    names = sorted(state["files"])
+    olds: dict[str, bytes | None] = {}
+    for name in names:
+        entry = state["files"][name]
+        st = file_state(root, name, entry)
+        if st == "changed":
+            raise ReleaseError(f"{name} 被别人改过，既不是原样也不是这次要写的内容：请人工核对", 2)
+        if st == "original":
+            p = safe_target(root, name)
+            olds[name] = p.read_bytes() if p.exists() else None
+            envlog.atomic_write(p, entry["content"].encode("utf-8", errors="surrogateescape"), tmp_dir(root))
     latest = state["days"][-1][1]
     try:
-        g(root, "add", "--", CHANGELOG)
-        g(root, "commit", "-q", "-m", f"chore(release): 定版 {latest}", "--", CHANGELOG)
+        g(root, "add", "--", *names)
+        g(root, "commit", "-q", "-m", f"chore(release): 定版 {latest}", "--", *names)
     except ReleaseError as e:
         problems = []
-        try:
-            if old is None:
-                p.unlink(missing_ok=True)
-            else:
-                ops.atomic_write(p, old, tmp_dir(root))
-        except OSError as oe:
-            problems.append(f"恢复 {CHANGELOG} 失败（{oe}）")
-        r = run(["git", "-C", str(root), "reset", "-q", "--", CHANGELOG])
+        for name, old in olds.items():
+            p = root / name
+            try:
+                if old is None:
+                    p.unlink(missing_ok=True)
+                else:
+                    envlog.atomic_write(p, old, tmp_dir(root))
+            except OSError as oe:
+                problems.append(f"恢复 {name} 失败（{oe}）")
+        r = run(["git", "-C", str(root), "reset", "-q", "--", *names])
         if r is None or r.returncode != 0:
-            problems.append(f"取消暂存 {CHANGELOG} 失败")
+            problems.append(f"取消暂存 {'、'.join(names)} 失败")
         with contextlib.suppress(ReleaseError):
             if g(root, "status", "--porcelain").strip():
                 problems.append("工作区还有改动")
         extra = "；" + "；".join(problems) + "，请人工处理" if problems else "，已恢复原样"
-        raise ReleaseError(f"提交 {CHANGELOG} 失败{extra}（已打的标签保留，处理后运行 release-apply --resume）：{e}",
+        raise ReleaseError(f"提交 {'、'.join(names)} 失败{extra}（已打的标签保留，处理后运行 release-apply --resume）：{e}",
                            2) from e
+
+
+# ---------- semver 定版用的帮手（日期定版不用） ----------
+
+def staging_close(root: Path, tag: str, ids: list[str]) -> dict:
+    """把队列里的记录和选中的「上正式」的「完成」写进工作区的 STAGING-LOG.md（不提交），由技能和 CHANGELOG 一起提交。"""
+    if not ids and not tag:
+        raise ReleaseError("要给 --tag")
+    with envlog.locked(bmadx_dir(root)):
+        branch = g(root, "symbolic-ref", "-q", "--short", "HEAD", check=False).strip()
+        rb = release_branch(root)
+        if rb is None or branch != rb[0]:
+            raise ReleaseError(f"当前在 {branch or '游离 HEAD'}，不是发布分支：先切过去再定版", 2)
+        if g(root, "status", "--porcelain", "--", STAGING).strip():
+            raise ReleaseError(f"{STAGING} 有没提交的改动：先处理再定版", 2)
+        _, new, queued, made = staging_content(root, [(i, tag) for i in ids], dt.datetime.now().astimezone())
+        if new is not None:
+            envlog.atomic_write(safe_target(root, STAGING), new, tmp_dir(root))
+    return {"ok": True, "file": STAGING if new is not None else None,
+            "upgrade_ids": ids, "recorded": [r["id"] for r in queued + made], "closes": [r["id"] for r in made],
+            "next": f"把 {STAGING} 和 CHANGELOG 等一起提交；提交后运行 staging-cleanup 清队列。放弃定版时用 "
+                    f"git checkout -- {STAGING} 撤回"}
+
+
+def staging_cleanup(root: Path) -> dict:
+    """定版提交之后：发布分支上已经有、内容一致的队列记录清掉。"""
+    with envlog.locked(bmadx_dir(root)):
+        warns: list[str] = []
+        pending = envlog.read_queue(envlog.queue_dir(root), warns)
+        cleared = clear_queue(root, pending)
+    return {"ok": True, "cleared": cleared, "left": [r["id"] for r in pending if r["id"] not in cleared],
+            "warnings": warns}

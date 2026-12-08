@@ -7,15 +7,18 @@
 
   scan  [--initiative <名称>]   只读扫描，向 stdout 输出一个 JSON
   write --block <文件|->         把看板正文写进 kanban.md 的 AUTO 区，手写区原样保留
-  release-plan [--since <起点>]  按日期定版：列出还没定版的日子（只读）
-  release-apply --plan <文件|->  按日期定版：按确认过的计划打标签、提交 CHANGELOG.md（不推送）；
-                                 --resume 接着做上一次没做完的
+  release-plan [--since <起点>]  按日期定版：列出还没定版的日子和还开着的「上正式」（只读）
+  release-apply --plan <文件|->  按日期定版：按确认过的计划打标签，提交 CHANGELOG.md、STAGING-LOG.md
+                                 （和运营者同意的 README.md），不推送；--resume 接着做上一次没做完的
+  tag-check --tag <标签>         semver 定版：标签归一化后（补 v）在本地和远端有没有被占用
+  staging-close --tag <标签> [--ids S-…,S-…]  semver 定版：把队列记录和选中「上正式」的「完成」写进 STAGING-LOG.md（不提交）
+  staging-cleanup                semver 定版提交之后：清掉已经进了发布分支的队列记录
 
 项目根目录取 --project-root，否则从当前目录向上找第一个含 _bmad/ 的文件夹；git 链接工作树里没有
 _bmad/ 时，根目录是工作树自己，_bmad/ 用主检出目录的。
 退出码（scan / write）：0 成功；1 出错（错误信息在 stderr）；2 kanban.md 的 AUTO 标记不成对；3 kanban.md 已被 git 跟踪；
 4 扫描之后项目有了变化（快照不符）；5 git 不忽略 kanban.md。2 到 5 都没有做任何改动。
-release-plan / release-apply 的结果是 JSON：出错时 ok 为 false，退出码 1 是参数或设置不对，2 是现在不安全或中途失败。
+release-plan、release-apply 和三个 semver 帮手的结果是 JSON：出错时 ok 为 false，退出码 1 是参数或设置不对，2 是现在不安全或中途失败。
 """
 
 from __future__ import annotations
@@ -32,7 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # 同目录的 kb_*.py 模块
 
-import ops
+import envlog
 from kb_board import (
     CONTAINER_PREFIXES,
     board,
@@ -51,6 +54,7 @@ from kb_common import (
     load_config,
     read,
     rel,
+    remote_name,
     run,
     skipped,
     split_frontmatter,
@@ -63,8 +67,15 @@ from kb_docs import (
     pitfalls,
     project_memory,
 )
-from kb_ops import ops_summary
-from kb_release import ReleaseError, release_apply, release_plan
+from kb_release import (
+    ReleaseError,
+    release_apply,
+    release_plan,
+    staging_cleanup,
+    staging_close,
+    tag_check,
+)
+from kb_staging import staging_summary
 from kb_unreleased import accept_state, output_matcher, unreleased
 from kb_versions import (
     CATEGORIES,
@@ -90,23 +101,24 @@ END_RE = re.compile(r"^\s*<!-- END AUTO\b.*-->\s*$")
 
 def snapshot(root: Path, out_dir: Path) -> str:
     """扫描输入的指纹：HEAD 和当前分支、tag、发布分支和远端默认分支、BMad 配置、产出目录里的 md/toml、AGENTS.md、
-    OPS.md 和线上记录队列、Claude Code 记忆。写入前核对，防止旧结果晚写。"""
+    STAGING-LOG.md、OPS.md 和测试环境记录队列、Claude Code 记忆。写入前核对，防止旧结果晚写。"""
     import hashlib
     h = hashlib.sha256()
+    remote = remote_name(root) or "origin"
     # 发布分支（main / master）也算：待发布按它计算，停在别的分支时它可能单独前进
     # 当前分支、远端默认分支也算：没有 main / master 时待发布按远端默认分支算
     for args in (("rev-parse", "-q", "--verify", "HEAD"), ("symbolic-ref", "-q", "HEAD"), ("tag", "-l"),
                  ("for-each-ref", "--format=%(refname) %(objectname)", "refs/heads/main", "refs/heads/master"),
-                 ("symbolic-ref", "-q", "refs/remotes/origin/HEAD"), ("rev-parse", "-q", "--verify", "refs/remotes/origin/HEAD")):
+                 ("symbolic-ref", "-q", f"refs/remotes/{remote}/HEAD"), ("rev-parse", "-q", "--verify", f"refs/remotes/{remote}/HEAD")):
         r = run(["git", "-C", str(root), *args])
         h.update((r.stdout if r is not None and r.returncode == 0 else "").encode())
     files = [p for p in out_dir.rglob("*") if p.suffix in (".md", ".toml") and p.name != "kanban.md"
              and not skipped(root, p)] if out_dir.is_dir() else []
-    files += [root / n for n in ("AGENTS.md", "CLAUDE.md", "OPS.md")]
+    files += [root / n for n in ("AGENTS.md", "CLAUDE.md", "OPS.md", envlog.LOG_FILE)]
     bmad = bmad_dir(root)  # BMad 配置（产出目录、版本方案等）
     files += [bmad / "config.toml", *sorted((bmad / "custom").glob("*.toml"))] if bmad.is_dir() else []
-    with contextlib.suppress(Exception):  # 线上记录的待提交队列
-        files += sorted(ops.queue_dir(root).glob("*.json"))
+    with contextlib.suppress(Exception):  # 测试环境记录的待提交队列
+        files += sorted(envlog.queue_dir(root).glob("*.json"))
     cm = claude_memory(root)
     files += [Path(i["file"]) for i in cm["items"]] if cm else []
     for p in sorted(set(files)):
@@ -116,12 +128,9 @@ def snapshot(root: Path, out_dir: Path) -> str:
     return h.hexdigest()[:16]
 
 
-def scan_ops(root: Path, boards: list, u: dict) -> dict:
-    """线上部分：OPS.md、待提交队列，加上发布分支上的 tag（算「已定版没上线」）。"""
-    ref = u.get("release_commit") if isinstance(u, dict) else ""
-    r = run(["git", "-C", str(root), "tag", "--merged", ref, "-l"]) if ref else None
-    tags = [t.strip() for t in r.stdout.splitlines() if t.strip()] if r is not None and r.returncode == 0 else []
-    return ops_summary(root, tags, boards, u, scheme=u.get("version_scheme", "") if isinstance(u, dict) else "")
+def scan_staging(root: Path, boards: list, u: dict) -> dict:
+    """测试环境部分：STAGING-LOG.md 和待提交队列。"""
+    return staging_summary(root, boards, u)
 
 
 def mark_accept_states(root: Path, out_dir: Path, boards: list, u: dict) -> None:
@@ -154,7 +163,7 @@ def cmd_scan(args) -> None:
         "index": {"adrs": find_adrs(root), "party_memories": [], "project_memory": None,
                   "claude_memory": claude_memory(root)},
         "unreleased": None,
-        "ops": None,
+        "staging": None,
         "snapshot": None,
         "warnings": [],
     }
@@ -167,7 +176,7 @@ def cmd_scan(args) -> None:
             fail(f"找不到 {rel(root, out_dir)}/：还没有任何 BMad 产出，也就没有专项")
         result["warnings"].append(f"产出目录 {rel(root, out_dir)} 不存在：还没有任何 BMad 产出")
         result["unreleased"] = unreleased(root, out_dir, scheme=cfg["version_scheme"])
-        result["ops"] = scan_ops(root, [], result["unreleased"])
+        result["staging"] = scan_staging(root, [], result["unreleased"])
         print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
         return
 
@@ -240,7 +249,7 @@ def cmd_scan(args) -> None:
         ([result["unassigned"]["backlog"]] if result["unassigned"] and result["unassigned"]["backlog"] else [])
     if args.initiative:  # 待发布是全项目范围，只看一个专项时拿不到其他专项的验收状态
         result["unreleased"] = {"skipped": "只看单个专项时不计算待发布和流程外改动；去掉 --initiative 再看"}
-        result["ops"] = {"skipped": "线上部分是全项目范围；去掉 --initiative 再看"}
+        result["staging"] = {"skipped": "测试环境部分是全项目范围；去掉 --initiative 再看"}
     else:
         done_plans = {p for b in boards if isinstance(b, dict) for p in b.get("done_plans", [])}
         refs = {k: v for b in boards if isinstance(b, dict) for k, v in b.get("plan_refs", {}).items()}
@@ -248,7 +257,7 @@ def cmd_scan(args) -> None:
         result["unreleased"] = u
         if "error" not in u and u.get("release_commit"):
             mark_accept_states(root, out_dir, boards, u)
-        result["ops"] = scan_ops(root, boards, u)
+        result["staging"] = scan_staging(root, boards, u)
     print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
 
 
@@ -372,6 +381,12 @@ def cmd_release(args) -> None:
     try:
         if args.cmd == "release-plan":
             out = release_plan(root, cfg["output_folder"], cfg["version_scheme"], args.since or "")
+        elif args.cmd == "tag-check":
+            out = tag_check(root, args.tag)
+        elif args.cmd == "staging-close":
+            out = staging_close(root, args.tag, [i.strip() for i in (args.ids or "").split(",") if i.strip()])
+        elif args.cmd == "staging-cleanup":
+            out = staging_cleanup(root)
         else:
             if args.resume:
                 plan = None
@@ -381,7 +396,8 @@ def cmd_release(args) -> None:
             else:
                 raise ReleaseError("要么给 --plan，要么用 --resume 接着做上一次没做完的定版")
             out = release_apply(root, cfg["output_folder"], cfg["version_scheme"], plan)
-    except (ReleaseError, json.JSONDecodeError, KeyError, OSError, TypeError, ValueError, AttributeError) as e:
+    except (ReleaseError, envlog.OpsError, json.JSONDecodeError, KeyError, OSError, TypeError, ValueError,
+            AttributeError) as e:
         code = e.code if isinstance(e, ReleaseError) else 1
         print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
         sys.exit(code)
@@ -402,8 +418,15 @@ def main() -> None:
     ra = sub.add_parser("release-apply", help="按日期定版：按确认过的计划打标签、写并提交 CHANGELOG.md")
     ra.add_argument("--plan", help="计划 JSON 所在文件，- 表示从 stdin 读")
     ra.add_argument("--resume", action="store_true", help="用进度文件里确认过的内容，接着做上一次没做完的定版")
+    tc = sub.add_parser("tag-check", help="semver 定版：标签归一化后有没有被占用")
+    tc.add_argument("--tag", required=True)
+    sc = sub.add_parser("staging-close", help="semver 定版：把队列和「上正式」的「完成」写进 STAGING-LOG.md（不提交）")
+    sc.add_argument("--tag", required=True, help="这次定版的标签")
+    sc.add_argument("--ids", help="进这一版「升级注意」的「上正式」编号，逗号分隔")
+    sub.add_parser("staging-cleanup", help="semver 定版提交之后清队列")
     args = ap.parse_args()
-    {"scan": cmd_scan, "write": cmd_write, "release-plan": cmd_release, "release-apply": cmd_release}[args.cmd](args)
+    {"scan": cmd_scan, "write": cmd_write, "release-plan": cmd_release, "release-apply": cmd_release,
+     "tag-check": cmd_release, "staging-close": cmd_release, "staging-cleanup": cmd_release}[args.cmd](args)
 
 
 if __name__ == "__main__":
