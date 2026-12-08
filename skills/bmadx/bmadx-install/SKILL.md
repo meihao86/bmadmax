@@ -51,18 +51,18 @@ npx skills add https://github.com/bmad-code-org/BMAD-METHOD/tree/c978bf8542c3f13
 bmadx 是一个 BMad 模块：模块记录 `bmod-bmadx`（BMad 靠它识别模块、检查更新、在帮助里推荐），加上 bmadx-kanban 和 bmadx-release 两个技能。下面三条命令分别执行：
 
 ```bash
-npx skills add https://github.com/meihao86/bmadmax/tree/v0.3.1/skills/bmadx/bmod-bmadx --agent claude-code codex antigravity opencode --copy -y
+npx skills add https://github.com/meihao86/bmadmax/tree/v0.3.2/skills/bmadx/bmod-bmadx --agent claude-code codex antigravity opencode --copy -y
 ```
 
 ```bash
-npx skills add https://github.com/meihao86/bmadmax/tree/v0.3.1/skills/bmadx/bmadx-kanban --agent claude-code codex antigravity opencode --copy -y
+npx skills add https://github.com/meihao86/bmadmax/tree/v0.3.2/skills/bmadx/bmadx-kanban --agent claude-code codex antigravity opencode --copy -y
 ```
 
 ```bash
-npx skills add https://github.com/meihao86/bmadmax/tree/v0.3.1/skills/bmadx/bmadx-release --agent claude-code codex antigravity opencode --copy -y
+npx skills add https://github.com/meihao86/bmadmax/tree/v0.3.2/skills/bmadx/bmadx-release --agent claude-code codex antigravity opencode --copy -y
 ```
 
-三条都按版本标签 `v0.3.1` 安装，和本技能是同一个版本，不装会变动的 main。成功的判断同第 2 步（每条 `Installed 1 skill`，或已安装）；装完核对两处技能目录里 `bmod-bmadx/bmod.toml` 的版本都是 `0.3.1`。路径必须指到技能这一层：指到 `skills/bmadx` 会把 bmadx-install 也装进项目。三者要装进同一个目录：bmadx-release 会调用旁边 bmadx-kanban 的脚本。
+三条都按版本标签 `v0.3.2` 安装，和本技能是同一个版本，不装会变动的 main。成功的判断同第 2 步（每条 `Installed 1 skill`，或已安装）；装完核对两处技能目录里 `bmod-bmadx/bmod.toml` 的版本都是 `0.3.2`。路径必须指到技能这一层：指到 `skills/bmadx` 会把 bmadx-install 也装进项目。三者要装进同一个目录：bmadx-release 会调用旁边 bmadx-kanban 的脚本。
 
 项目里还装着改名前的 `bmad-max-kanban`、`bmad-max-release` 时不要自己删：第 6 步的 bmad setup 会按模块的 `retired.toml` 认出它们，问用户后再删。
 
@@ -207,14 +207,15 @@ BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项�
   - 只是看到的线上情况（比如「prod 延迟升高」），没有改动：用 `--type 观察 --env … --content … --reason <在哪看到的>`，不要编批准人和结果。
   - 还没做的线上的事用 `--type 待办 --content … --reason … --due <到期时间，定不了写「未定」>`，决定先不做的用 `--type 暂缓 --due <什么情况下重新考虑>`；做完或放弃时用 `--type 完成 --ref <编号> --result …` 或 `--type 放弃 --ref <编号> --reason …` 关掉。
   - `add` 只把记录放进队列（`.git/bmadx/ops-pending/`），不改工作区。在发布分支（main）上、工作区干净、并且用户确认没有会话在构建时，运行 `ops.py flush` 把队列提交进 `OPS.md`（只提交这一个文件，不推送）。条件不满足时告诉用户记录已经留在队列里，稍后再提交。
+  - 记录写进被操作的那个项目：在一个会话里上线、回退或改动了别的项目 B，用 B 自己的脚本记到 B 的 `OPS.md`，一个项目一条：`uv run <B 的根目录>/_bmad/bmadx/scripts/ops.py --project-root <B 的根目录> add ...`（`--project-root` 写在 `add` 前面）；提交也一样换成 `... --project-root <B 的根目录> flush`，能不能提交按 B 的条件判断。B 没装 bmadx 时告诉用户，不要记到当前项目。
   - 改线上设置不是开发任务：不建工单、不写 plan，也不改 CHANGELOG、memlog 和文档。同一件事里需要改仓库文件的部分（比如默认值、部署脚本、仓库里的配置文件），另外建一张工单，工单里写明线上记录的编号。
   - 文档里不抄线上设置的值和线上版本号，要写就写「见 OPS.md」。
   - 不写密钥、密码、令牌的真实值，只写「已轮换」「改成环境变量 XXX」这类说法。
 - 「把工单 X 转成线上记录」：先向用户确认转换，以及工单之后标为 dropped。改动还没执行的记成 `待办`（到期时间问用户，定不了写「未定」）；已经执行的，请用户给出改前改后、批准人和结果，记成对应类型的事件，没有证据不要记成事件。都带上 `--source <专项文件夹>/<工单编号>`（如 `initiative-checkout/1.2`，只写编号会被拒：不同专项里同号的工单会混；同一张工单记过就沿用那一条，不会重复）。确认记录已经进了队列，再请 Sofia 把工单标为 dropped，Notes 写 `Dropped: 转为线上记录 <编号>`。
 - 推送、发版、上线、回退都由用户触发，步骤由脚本执行：
   - 推送和对外发版（如 GitHub Release）：先列出要推的提交和标签，用户确认后再执行；推送后核对远端的标签指向预期的提交。
-  - 上线：只用本项目 AGENTS.md 里写的上线命令或脚本，不现敲命令。docker 部署用版本号做镜像标签（不用 latest），上线前记下当前镜像；脚本部署每个版本一个目录、用符号链接切换。上线前确认标签已推送；上线后检查关键功能和日志，然后用 `ops.py add --type 上线` 记一条，结果写成功或失败。
-  - 回退：只用 AGENTS.md 里预先写好的回退命令；改了数据库结构的版本，上线前必须先备份。回退后记一条 `--type 回退`。
+  - 上线：只用本项目 AGENTS.md 里写的上线命令或脚本，不现敲命令。docker 部署用版本号做镜像标签（不用 latest），上线前记下当前镜像；脚本部署每个版本一个目录、用符号链接切换。上线前确认标签已推送；上线后检查关键功能和日志，然后用 `ops.py add --type 上线` 记一条，结果写成功或失败；记完问用户要不要现在把队列提交进 `OPS.md`（条件见上面「线上记录」），不提交时在汇报里写明队列里还有几条。
+  - 回退：只用 AGENTS.md 里预先写好的回退命令；改了数据库结构的版本，上线前必须先备份。回退后记一条 `--type 回退`，同样问用户要不要现在提交队列。
   - 本项目 AGENTS.md 还没写上线或回退命令时，先提醒用户补上，不要自己猜。
 - 「定版」：请用户输入 `/bmadx-release`（定版必须用户亲自触发）。
 - 以 `[bmadx]` 开头的定制条目（`_bmad/custom/*.toml` 里的 `persistent_facts`）由 bmadx-install 维护，重装时会被替换：项目自己的条目不要用这个前缀。

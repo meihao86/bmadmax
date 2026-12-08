@@ -80,6 +80,8 @@ __all__ = ["CATEGORIES", "board", "claude_memory", "collect", "find_adrs", "head
 
 BEGIN = "<!-- BEGIN AUTO"
 END = "<!-- END AUTO"
+# 脚本自己写的「生成于」行；正文里照抄进来的会被去掉
+GENERATED_RE = re.compile(r"^> 生成于 .*来源 `/bmadx-kanban`.*\n?(?:[ \t]*\n)*", re.MULTILINE)
 # 只认代码块外、单独成行的完整标记
 BEGIN_RE = re.compile(r"^\s*<!-- BEGIN AUTO\b.*-->\s*$")
 END_RE = re.compile(r"^\s*<!-- END AUTO\b.*-->\s*$")
@@ -309,7 +311,7 @@ def cmd_write(args) -> None:
     root = find_root(args.project_root)
     cfg = load_config(root)
     block = sys.stdin.read() if args.block == "-" else Path(args.block).read_text(encoding="utf-8-sig")
-    block = block.strip("\n")
+    block = GENERATED_RE.sub("", block).strip("\n")  # 生成时间行由脚本写，正文里照旧看板抄来的去掉
     if not block.strip():
         fail("看板正文为空；未做任何改动")
     if BEGIN in block or END in block:

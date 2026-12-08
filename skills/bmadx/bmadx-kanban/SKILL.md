@@ -43,7 +43,7 @@ uv run "{skill-root}/scripts/kanban.py" scan
 
 ## 3. 排版
 
-加载 `references/layout.md`，按它的结构写出看板正文（不含标题、手写区和 AUTO 标记，这些由脚本加）。
+加载 `references/layout.md`，按它的结构写出看板正文（不含标题、手写区、AUTO 标记和「生成于」那一行，这些由脚本加）。
 
 ## 4. 写入
 
