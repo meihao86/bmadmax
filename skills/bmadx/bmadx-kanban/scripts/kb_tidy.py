@@ -75,7 +75,16 @@ def archivable(initiatives: list[dict]) -> list[dict]:
     return out
 
 
-def context_staleness(root: Path) -> dict | None:
+def path_exists(root: Path, x: str, names: set[str]) -> bool:
+    """区块里提到的路径还在不在：相对项目根目录或仓库根目录；只写了文件名的，仓库里任何位置有同名文件就算在。"""
+    x = x.rstrip("/")
+    if "/" not in x:
+        return x in names or (root / x).exists()
+    top = (git(root, "rev-parse", "--show-toplevel") or "").strip()
+    return (root / x).exists() or bool(top) and (Path(top) / x).exists()
+
+
+def context_staleness(root: Path, files: list[str]) -> dict | None:
     """AGENTS.md 里 bmad-project-context 区块：核对之后的提交数、提到但已经不存在的路径。"""
     p = root / "AGENTS.md"
     m = CONTEXT_RE.search(read(p)) if p.is_file() else None
@@ -86,8 +95,9 @@ def context_staleness(root: Path) -> dict | None:
     if v and git(root, "cat-file", "-e", f"{v.group(2)}^{{commit}}") is not None:
         n = git(root, "rev-list", "--count", f"{v.group(2)}..HEAD")
         since = int(n.strip()) if n and n.strip().isdigit() else None
+    names = {f.rsplit("/", 1)[-1] for f in files}
     missing = sorted({x for x in PATH_RE.findall(m.group(1)) if not x.startswith(("http", "~", "/"))
-                      and "*" not in x and not (root / x.rstrip("/")).exists()})
+                      and "*" not in x and not path_exists(root, x, names)})
     return {"verified": v.group(1) if v else "", "commit": v.group(2) if v else "", "commits_since": since,
             "stale": since is not None and since > STALE_COMMITS, "missing_paths": missing[:LIST_CAP]}
 
@@ -112,4 +122,4 @@ def tidy(root: Path, out_dir: Path, initiatives: list[dict]) -> dict:
     ne = non_english(files)
     return {"root_extras": root_extras(files), "non_english": ne[:LIST_CAP], "non_english_total": len(ne),
             "output_loose": output_loose(root, out_dir), "archivable": archivable(initiatives),
-            "agents_context": context_staleness(root), "readme": readme_staleness(root, files)}
+            "agents_context": context_staleness(root, files), "readme": readme_staleness(root, files)}

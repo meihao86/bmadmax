@@ -128,16 +128,24 @@ uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" scan
 
 开始前再核对一次：当前分支和 HEAD 与第 5 步展示的一致，`git status --porcelain` 没有输出，tag 仍不存在。任何一项变了就停下，说明变化，回到第 1 步重新扫描，不要拿旧计划去发新代码。
 
-1. 写 CHANGELOG.md：文件不存在就新建，开头是 `# Changelog` 和一句说明（格式遵循 Keep a Changelog，版本号遵循语义化版本）；新版本段落插在已有版本段落之前（有 `## [Unreleased]` 时插在它后面）。用户同意改 README 时一起改。
+1. 写 CHANGELOG.md：文件不存在就新建，开头是 `# Changelog` 和一句说明（格式遵循 Keep a Changelog，版本号遵循语义化版本）；新版本段落插在已有版本段落之前（有 `## [Unreleased]` 时插在它后面）。**选中的「上正式」不要写进去**，第 3 步交给脚本，它会接在这一版「升级注意」的末尾、带上编号。用户同意改 README 时一起改。
 2. 改版本号文件里的那一行，别的不动；按第 3 步同步 lock 文件。
-3. 运行 `uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" staging-close --tag <tag> --ids <选中的 S- 编号，逗号分隔>`（没选「上正式」时不带 `--ids`）：它把队列里的记录和每个选中条目的「完成」（结果写「已交给 <tag>」）写进工作区的 `STAGING-LOG.md`，不提交。输出的 `file` 为空表示没有要写的。
-4. 只提交第 5 步列出的文件（写了 `STAGING-LOG.md` 时加上它）：`git add -- <文件...>`，再 `git commit -m "chore(release): 发布 <tag>" -- <文件...>`。命令末尾带上文件列表，这样暂存区里别的内容不会被带进发版提交。
-5. 把 changelog 段落写进一个临时文件，运行 `git tag -a <tag> --cleanup=verbatim -F <临时文件>`。必须带 `--cleanup=verbatim`：默认会删掉以 `#` 开头的行，版本标题和分类标题就没了。
-6. 运行 `git show --stat <tag>` 确认 tag 指向刚才的提交、说明完整，提交里只有列出的文件。
-7. 运行 `uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" staging-cleanup`：清掉已经进了定版提交的队列记录（只清内容一致的，之后才进队列的保留）。
-8. 运行看板刷新（bmadx-kanban 技能，或 `kanban.py scan` 后 `write`），让「六、待发布」清空。
+3. 把改好的文件交给脚本（`--files` 列出第 1、2 步改过的全部文件，逗号分隔，必须含 `CHANGELOG.md`，不要列 `STAGING-LOG.md`；没选「上正式」时不带 `--promote`）：
 
-任何一步失败就停下，说明已经做了哪几步、当前状态；不要用 `reset --hard` 之类的破坏性操作回滚，由用户决定怎么处理。这条路径没有进度文件，不能自动续跑：提交之前放弃的，`git checkout -- <改过的文件>` 撤回（`STAGING-LOG.md` 是新建的就删掉），队列没动；提交之后、打 tag 之前失败的，修好后从第 5 步接着做，再做第 7 步。
+```bash
+uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" semver-apply --tag <tag> --files CHANGELOG.md,package.json --promote - <<'PROMOTE'
+[{"id": "S-261208-b72", "scope": "api", "text": "新增环境变量 `WS_PING_INTERVAL`"}]
+PROMOTE
+```
+
+   脚本先核对：在发布分支上、工作区里只有 `--files` 列出的改动、标签（归一化后）没被占用、CHANGELOG 里这个版本的段落正好一个、说明的格式（升级注意在最前、条目写成 `- [范围] 要做的事`、没有二级标题）和密钥。都通过后，把要写的全部内容存进进度文件，再写 `STAGING-LOG.md`（队列里的记录和每个选中条目的「完成」，结果写「已交给 <tag>」），只提交这几个文件（`chore(release): 发布 <tag>`），打带说明的标签（说明是这一版的 CHANGELOG 段落），确认队列记录进了提交后清队列。不推送。
+4. 成功时输出 `tags`、`files`、`promoted`、`staging_recorded`、`staging_cleared`（`staging_kept` 不为空时：这些队列文件和写进去的内容不一致，没清，请用户核对）和推送命令 `push`。运行 `git show --stat <tag>` 确认 tag 指向定版提交、提交里只有列出的文件。
+5. 运行看板刷新（bmadx-kanban 技能，或 `kanban.py scan` 后 `write`），让「六、待发布」清空。
+
+失败时：
+- 核对没通过（退出码 1，或 2 且没提到进度文件）：什么都没写，按错误处理后从第 3 步重来。
+- 中途失败：脚本写过的 `STAGING-LOG.md` 已恢复，你改好的文件留在工作区，进度存在 `.git/bmadx/release-state.json`。问题解决后运行 `uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" release-apply --resume` 接着做（不要再改那些文件；被改过的文件会让续跑停下）。
+- 不要手动删标签、删进度文件或 `reset --hard`。
 
 ## 日期定版（`version_scheme` 为 `date`）
 
@@ -190,8 +198,8 @@ PLAN
 ```
 
 - 脚本会先重新算一遍计划，和你交的逐项比对（日期、标签名、指向的提交），并重新核对本地和远端的标签（只差 `v` 前缀的也算同名）。不要改计划里的 `days`、`token`、`since`、`promote_only`，只加 `notes`、`promote`、`readme`。
-- 脚本先把要写的内容（每个文件的完整新内容、生成好的「完成」记录、要写进去的队列记录）存进进度文件，再写 `CHANGELOG.md`、`STAGING-LOG.md`（和 `README.md`），只提交这几个文件；最新的标签打好、确认队列记录进了定版提交后才清队列。说明里「升级注意」不是第一个小节、条目没写成 `- [范围] 要做的事`、「上正式」编号不是还开着的、范围是空的、要做的事里像有密钥时，脚本拒绝，什么都不写。
-- 成功：输出 `tags`（标签 → 提交）、`changelog_commit`、提交了的文件 `files`、交给这次定版的 `promoted`、写进 `STAGING-LOG.md` 的 `staging_recorded`、清掉的队列 `staging_cleared`、远端名 `remote`、推送命令 `push`（用完整的分支和标签引用，`--atomic` 一次推完；没有远端时为空）和 `warnings`（比如这次没能核对远端的标签）。
+- 脚本先把要写的内容（每个文件的完整新内容、生成好的「完成」记录、要写进去的队列记录）存进进度文件，再写 `CHANGELOG.md`、`STAGING-LOG.md`（和 `README.md`），只提交这几个文件；最新的标签打好、确认队列记录进了定版提交后才清队列。说明里「升级注意」不是第一个小节、条目没写成 `- [范围] 要做的事`、有二级标题（包括下一行是 `===` 或 `---` 的写法）、哪一行像有密钥，或者「上正式」编号不是还开着的、已经手写在说明里、范围是空的时，脚本拒绝，什么都不写。还有没做完的定版时，换了「上正式」的选择或 README 再交计划也会被拒绝，只能 `--resume`。
+- 成功：输出 `tags`（标签 → 提交）、`changelog_commit`、提交了的文件 `files`、交给这次定版的 `promoted`、写进 `STAGING-LOG.md` 的 `staging_recorded`、清掉的队列 `staging_cleared`（`staging_kept` 不为空时：这些队列文件和写进去的内容不一致，没清，请用户核对）、远端名 `remote`、推送命令 `push`（用完整的分支和标签引用，`--atomic` 一次推完；没有远端时为空）和 `warnings`（比如这次没能核对远端的标签）。
 - 错误说计划之后发布分支、标签或计划内容变了：从 D2 重新来，不要拿旧计划去定。
 - 中途失败（比如提交钩子拒绝、磁盘错误）：已打的标签保留，写过的文件已恢复原样（恢复不了时错误里会写明，要人工处理），队列没动，确认过的内容和进度存在 `.git/bmadx/release-state.json`。告诉用户原因；问题解决后，在同一个分支上运行：
 

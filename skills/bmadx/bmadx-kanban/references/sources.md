@@ -162,5 +162,5 @@
 | `non_english` / `non_english_total` | 文件名或目录名里有非英文字符的路径（最多 20 条）和总数，不含 `.claude/`、`.agents/`、`_bmad/`、`_bmad-output/` |
 | `output_loose` | 产出目录根下没归属任何专项的文件和目录（`backlog/`、`deferred-work.md`、`.memlog.md` 等约定的除外）：可以归进专项或归档 |
 | `archivable` | 可以归档的顶层专项：状态是 `done`，或工单全部关闭。BMad 的帮助建议移到 `_bmad-output/.archive/`；`active` 为 true 的是当前专项 |
-| `agents_context` | `AGENTS.md` 里 bmad-project-context 区块：`verified`、`commit` 是区块记录的核对日期和提交，`commits_since` 是之后的提交数，`stale` 为 true（超过 30 个）时提醒运行 `/bmad-project-context` 刷新；`missing_paths` 是区块里提到、现在已经不存在的路径。没有这个区块时为 null |
+| `agents_context` | `AGENTS.md` 里 bmad-project-context 区块：`verified`、`commit` 是区块记录的核对日期和提交，`commits_since` 是之后的提交数，`stale` 为 true（超过 30 个）时提醒运行 `/bmad-project-context` 刷新；`missing_paths` 是区块里提到、现在已经不存在的路径（按项目根目录和仓库根目录找；只写了文件名的，仓库里有同名文件就算在）。没有这个区块时为 null |
 | `readme` | `missing` 为 true 表示没有 README；`unmentioned_dirs` 是 README 没提到的顶层目录；`deploy_changed_since` 是上次改 README 之后又改过的部署文件（`deploy/`、Dockerfile、compose 文件） |

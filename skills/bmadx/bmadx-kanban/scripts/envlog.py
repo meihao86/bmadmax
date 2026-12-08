@@ -61,6 +61,9 @@ ALIASES = {"deploy": "部署", "rollback": "回退", "setting": "设置", "serve
            "outcome": "结果", "promote": "上正式", "todo": "待办", "defer": "暂缓", "done": "完成", "drop": "放弃",
            "correct": "更正"}
 PROD_TYPES = ("上线",)  # 正式环境的类型：拒收
+# 对象写成正式机（prod-1/api、正式/api 这类）的也拒收：本目录只操作测试服务器
+PROD_OBJECT_RE = re.compile(r"(?i)(?:^|[\s/,，、])(?:(?:prod|production)(?:[-_.\d/]|\s|$)|正式|生产|线上)")
+REF_TYPES = ("结果", "更正")  # 「关联」必须指向已有记录的类型（完成、放弃另外要求指向还开着的条目）
 EVENT_TYPES = ("部署", "回退", "设置", "服务器", "观察", "结果")
 OPEN_TYPES = ("待办", "暂缓", "上正式")  # 被「完成」「放弃」关闭之前一直开着
 CLOSE_TYPES = ("完成", "放弃")
@@ -302,6 +305,8 @@ def load_all(root: Path) -> tuple[list[dict], list[dict], list[str]]:
                      "请人工核对后用 envlog.py add 重新记，再删掉这些文件")
     if (root / "OPS.md").is_file() and not p.is_file():
         warns.append("项目里还是旧的 OPS.md、没有 STAGING-LOG.md：重跑 /bmadx-install 迁移")
+    if (common_dir(root) / "bmadx" / "prod-export.md").is_file():
+        warns.append("迁移在等运维侧回执（prod-export.md 还在）：迁移改动没提交，先别 flush、定版或跑 bmad-build")
     return recs, pending, warns
 
 
@@ -365,8 +370,9 @@ def write_queue_item(q: Path, rec: dict) -> None:
 def cmd_add(args) -> dict:
     root = Path(args.project_root).resolve() if args.project_root else project_root(Path.cwd())
     rtype = ALIASES.get(args.type, args.type)
-    if rtype in PROD_TYPES or args.env:
-        raise OpsError("正式环境的记录不归 bmadx：本目录的对话只操作测试服务器，正式环境的事交给运营者另行安排")
+    if rtype in PROD_TYPES or args.env or PROD_OBJECT_RE.search(args.object or ""):
+        raise OpsError("正式环境的记录不归 bmadx：本目录的对话只操作测试服务器，正式环境的事交给运营者另行安排"
+                       "（对象写成测试机，如 test-1/api）")
     if rtype not in REQUIRED:
         raise OpsError(f"类型 {args.type!r} 不认识，只能是：{'、'.join(REQUIRED)}")
     now = dt.datetime.now().astimezone()
@@ -388,10 +394,10 @@ def cmd_add(args) -> dict:
         # 关闭只认发布分支上已提交的、或队列里的待办；只在别的分支工作区里看得到的不算
         if rtype in CLOSE_TYPES and ref not in {r["id"] for r in open_items(load_committed(root) + pending)}:
             raise OpsError(f"{ref} 不是还开着的待办、暂缓或上正式（只认发布分支上已提交的和队列里的）")
-        if rtype == "更正" and ref not in {r["id"] for r in everything}:
-            raise OpsError(f"要更正的 {ref} 不存在")
-        if src:  # 由工单转来：同一张工单已经记过就沿用，不重复追加
-            same = next((r for r in everything if r.get("source") == src), None)
+        if rtype in REF_TYPES and ref not in {r["id"] for r in everything}:
+            raise OpsError(f"「关联」里的 {ref} 不存在")
+        if src and rtype not in CLOSE_TYPES:  # 由工单转来：同一张工单同一类记录已经记过就沿用，不重复追加
+            same = next((r for r in everything if r.get("source") == src and r["type"] == rtype), None)
             if same:
                 return {"ok": True, "id": same["id"], "existing": True, "queued": same in pending}
         rec = make_record(rtype, fields, now, {r["id"] for r in everything})
@@ -446,8 +452,15 @@ def check_pending(root: Path, pending: list[dict]) -> tuple[list[dict], list[dic
     todo = [r for r in pending if r not in done]
     opens = {r["id"] for r in open_items(list(committed.values()) + [r for r in todo if r["type"] not in CLOSE_TYPES])}
     orphan = [r["id"] for r in todo if r["type"] in CLOSE_TYPES and r["ref"] not in opens]
+    known = set(committed) | {r["id"] for r in todo}
+    orphan += [r["id"] for r in todo if r["type"] in REF_TYPES and r["ref"] not in known]
     if orphan:
-        raise OpsError(f"{'、'.join(orphan)} 要关闭的条目不在发布分支上、也不在队列里：队列没动，请人工核对", 1)
+        raise OpsError(f"{'、'.join(orphan)} 的「关联」指向的条目不在发布分支上、也不在队列里（或已经关闭）："
+                       "队列没动，请人工核对", 1)
+    closing = [r["ref"] for r in todo if r["type"] in CLOSE_TYPES]
+    twice = sorted({x for x in closing if closing.count(x) > 1})
+    if twice:
+        raise OpsError(f"队列里有不止一条记录要关闭 {'、'.join(twice)}：队列没动，请人工核对", 1)
     return done, todo
 
 
@@ -470,6 +483,8 @@ def cmd_flush(args) -> dict:
             raise OpsError("git 正在被别的操作占用（index.lock）：记录留在队列里，稍后再 flush", 2)
         if git(root, "status", "--porcelain", check=True).stdout.strip():
             raise OpsError("工作区有未提交的改动（可能有构建正在进行）：记录留在队列里，工作区干净后再 flush", 2)
+        if (common_dir(root) / "bmadx" / "release-state.json").exists():
+            raise OpsError("有一次没做完的定版：先用定版技能 release-apply --resume 做完，记录留在队列里", 2)
         p = root / LOG_FILE
         if p.is_symlink() or (p.exists() and not p.is_file()):
             raise OpsError(f"{LOG_FILE} 是符号链接或不是普通文件，不写入：记录留在队列里", 2)
@@ -484,7 +499,11 @@ def cmd_flush(args) -> dict:
             raise OpsError("提交说明里像是密钥、密码或令牌的真实值", 1)
         old = p.read_bytes() if p.exists() else None
         try:
-            atomic_write(p, appended(old, todo), gd / "bmadx-tmp")
+            new = appended(old, todo)
+        except UnicodeDecodeError:
+            raise OpsError(f"{LOG_FILE} 不是 UTF-8 编码：没有改动，记录留在队列里", 2) from None
+        try:
+            atomic_write(p, new, gd / "bmadx-tmp")
             git(root, "add", "--", LOG_FILE, check=True)
             git(root, "commit", "-q", "-m", msg, "--", LOG_FILE, check=True)
         except (OpsError, OSError) as e:

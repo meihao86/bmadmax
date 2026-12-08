@@ -11,8 +11,9 @@
   release-apply --plan <文件|->  按日期定版：按确认过的计划打标签，提交 CHANGELOG.md、STAGING-LOG.md
                                  （和运营者同意的 README.md），不推送；--resume 接着做上一次没做完的
   tag-check --tag <标签>         semver 定版：标签归一化后（补 v）在本地和远端有没有被占用
-  staging-close --tag <标签> [--ids S-…,S-…]  semver 定版：把队列记录和选中「上正式」的「完成」写进 STAGING-LOG.md（不提交）
-  staging-cleanup                semver 定版提交之后：清掉已经进了发布分支的队列记录
+  semver-apply --tag <标签> --files <文件,…> [--promote <文件|->]
+                                 semver 定版：技能写好 CHANGELOG 等文件后，把「上正式」接进升级注意、写 STAGING-LOG.md、
+                                 提交并打标签（不推送）；中断后用 release-apply --resume 续跑
 
 项目根目录取 --project-root，否则从当前目录向上找第一个含 _bmad/ 的文件夹；git 链接工作树里没有
 _bmad/ 时，根目录是工作树自己，_bmad/ 用主检出目录的。
@@ -71,8 +72,7 @@ from kb_release import (
     ReleaseError,
     release_apply,
     release_plan,
-    staging_cleanup,
-    staging_close,
+    semver_apply,
     tag_check,
 )
 from kb_staging import staging_summary
@@ -388,10 +388,13 @@ def cmd_release(args) -> None:
             out = release_plan(root, cfg["output_folder"], cfg["version_scheme"], args.since or "")
         elif args.cmd == "tag-check":
             out = tag_check(root, args.tag)
-        elif args.cmd == "staging-close":
-            out = staging_close(root, args.tag, [i.strip() for i in (args.ids or "").split(",") if i.strip()])
-        elif args.cmd == "staging-cleanup":
-            out = staging_cleanup(root)
+        elif args.cmd == "semver-apply":
+            raw = "[]" if not args.promote else (sys.stdin.read() if args.promote == "-"
+                                                  else Path(args.promote).read_text(encoding="utf-8-sig"))
+            promote = json.loads(raw)
+            if not isinstance(promote, list):
+                raise ReleaseError("--promote 要是 JSON 列表")
+            out = semver_apply(root, cfg["version_scheme"], args.tag, args.files.split(","), promote)
         else:
             if args.resume:
                 plan = None
@@ -425,13 +428,13 @@ def main() -> None:
     ra.add_argument("--resume", action="store_true", help="用进度文件里确认过的内容，接着做上一次没做完的定版")
     tc = sub.add_parser("tag-check", help="semver 定版：标签归一化后有没有被占用")
     tc.add_argument("--tag", required=True)
-    sc = sub.add_parser("staging-close", help="semver 定版：把队列和「上正式」的「完成」写进 STAGING-LOG.md（不提交）")
-    sc.add_argument("--tag", required=True, help="这次定版的标签")
-    sc.add_argument("--ids", help="进这一版「升级注意」的「上正式」编号，逗号分隔")
-    sub.add_parser("staging-cleanup", help="semver 定版提交之后清队列")
+    sv = sub.add_parser("semver-apply", help="semver 定版：提交技能写好的文件和 STAGING-LOG.md、打标签")
+    sv.add_argument("--tag", required=True, help="这次定版的标签")
+    sv.add_argument("--files", required=True, help="技能改好的文件，逗号分隔，必须含 CHANGELOG.md")
+    sv.add_argument("--promote", help="选进这一版的「上正式」JSON 列表（[{id, scope, text}]）所在文件，- 表示 stdin")
     args = ap.parse_args()
     {"scan": cmd_scan, "write": cmd_write, "release-plan": cmd_release, "release-apply": cmd_release,
-     "tag-check": cmd_release, "staging-close": cmd_release, "staging-cleanup": cmd_release}[args.cmd](args)
+     "tag-check": cmd_release, "semver-apply": cmd_release}[args.cmd](args)
 
 
 if __name__ == "__main__":

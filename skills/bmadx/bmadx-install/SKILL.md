@@ -31,17 +31,19 @@ disable-model-invocation: true
 
 1. **先和用户确认前提**：这个项目的正式环境变动已经冻结（运营者在切换期间不再往旧 `OPS.md` 记正式环境的事），会写 `OPS.md` 的旧对话都已经结束。没确认不往下走。
 2. **预览（只读）**：`uv run MIGRATE check`。把输出整理给用户：
-   - `problems`：前置检查没过（安装会碰到的已跟踪路径有未提交的改动、有没做完的定版、`STAGING-LOG.md` 已经存在、上次的导出文件还在）。逐条请用户处理后重跑 `check`。
+   - `problems`：前置检查没过（不在发布分支上、安装会碰到的已跟踪路径有未提交的改动、有没做完的定版、`STAGING-LOG.md` 已经存在、上次的导出文件还在）。逐条请用户处理后重跑 `check`。
    - `prod`、`staging`：每条记录的去向（正式环境的导出，其余的进 `STAGING-LOG.md`）。
-   - `unknown`：没标环境、判断不了去向的。逐条问用户是正式还是测试，之后的 `check` 和 `apply` 都加上 `--assign <编号>=prod` 或 `=staging`。
+   - `unknown`：没标环境、判断不了去向的，以及「完成」「放弃」自己标的环境和它关闭的那条不一样的。逐条问用户是正式还是测试，之后的 `check` 和 `apply` 都加上 `--assign <编号>=prod` 或 `=staging`。带 `legacy_flat` 的是 0.3.0 平铺的旧队列，不知道属于同一仓库里的哪个项目：先问用户是不是这个项目的，是才 `--assign`；不是的留着，到它所属的项目里迁移。
+   - `secrets`：这些记录里像有密钥的真实值，迁移不会把它们搬进新文件。请用户先在 `OPS.md` 或队列文件里改成「已轮换」「改成环境变量 XXX」这类说法（并考虑轮换密钥），再重跑 `check`。
+   - `project_name`：导出文件里的项目名默认值（主检出里的目录名）。和运营者在正式部署目录登记的不一样时，`apply` 加 `--project-name`。
    - `clashes`（同一个编号在两处内容不同）、`unreadable`（读不出来的行或队列文件）：列出来请用户人工处理，处理完重跑。
    - `queued`：队列里还没提交的旧记录条数。大于 0 时问用户：用旧版脚本先提交进 `OPS.md`（`uv run _bmad/bmadx/scripts/ops.py flush`，要在发布分支上、工作区干净），还是由迁移一并转换。选先提交的，提交完重跑 `check`。
-3. **保存恢复点**：`uv run MIGRATE snapshot`。记下输出的 `snapshot`（恢复点目录）和 `batch`（批次）。
-4. **迁移**：`uv run MIGRATE apply --snapshot <恢复点目录> [--assign …] [--project-name <项目名>]`。项目名写运营者在正式部署目录里用的名字，默认是项目目录名。它持锁做完：`git mv OPS.md STAGING-LOG.md` 并改写成新格式（原编号写进「关联」），正式环境的行写进 `<git 公共目录>/bmadx/prod-export.md`，旧队列转成新格式。不提交。
-5. 迁移成功后接着做第 2 到 6 步（新版技能、定制、术语区块、bmad setup）。这些改动都**先不提交**：等运维侧回执。
+3. **保存恢复点**：`uv run MIGRATE snapshot`。记下输出的 `snapshot`（恢复点目录）和 `batch`（批次）。快照之后队列又进了记录时，`apply` 会拒绝，重新 `snapshot`。
+4. **迁移**：`uv run MIGRATE apply --snapshot <恢复点目录> [--assign …] [--project-name <项目名>]`。项目名写运营者在正式部署目录里用的名字，默认是主检出里的项目目录名；在 git 链接工作树里运行、有正式记录要导出时必须写。它持锁做完：`git mv OPS.md STAGING-LOG.md` 并改写成新格式（原编号写进「关联」），正式环境的行写进 `<git 公共目录>/bmadx/prod-export.md`，旧队列转成新格式。不提交。
+5. 迁移成功后接着做第 2 到 6 步（新版技能、定制、术语区块、bmad setup）。这些改动都**先不提交**：等运维侧回执。等回执期间告诉用户：这个项目的工作区一直有未提交的改动，不要跑 `bmad-build`、`envlog.py flush`、定版，也不要 `git stash`、`git checkout .` 或切分支（会冲掉迁移改动，旧队列却已经转换了）；要开发就在别的工作树里做。看板和 `envlog.py list` 会提示「在等回执」。
 6. 输出有 `export` 时，把导出文件的路径、`export_hash`（文件哈希）和 `export_count`（条数）交给用户，请运营者在正式部署目录运行 `bmadops-setup` 导入。没有 `export` 时（没有正式环境的记录），不用等回执，汇报里请用户提交安装改动。
 7. **回执**：运营者转来的回执形如「项目 X，批次 B，导出文件哈希 H，N 条全部有去向，运维仓库提交 C」。运行 `uv run MIGRATE finish --batch <B> --hash <H>`：对得上就删掉导出文件，然后请用户提交安装和迁移的改动（`STAGING-LOG.md`、`AGENTS.md`、`CLAUDE.md`、技能目录、`skills-lock.json` 等）；对不上就停下，导出文件留着，请用户和运营者核对。
-8. **失败时**（运维侧写入之前）：`uv run MIGRATE restore --snapshot <恢复点目录>`。它撤掉 `git mv` 和改写、还原队列和被忽略的定制文件、删掉导出文件。已经提交了安装改动的，它会拒绝：先 `git revert` 那次提交（不要 `reset --hard`），再运行 `restore`。然后按输出的 `bmadx_version` 用第 3 步的命令把 bmadx 技能装回旧版（`tree/v<旧版本>`）。`status_same` 为 false 时请用户对照恢复点里 `meta.json` 的 `status` 核对。下次重来要重新冻结、重新导出（换一个批次）。
+8. **失败时**（运维侧写入之前）：`uv run MIGRATE restore --snapshot <恢复点目录>`。它撤掉 `git mv` 和改写、还原本项目的队列和平铺的旧队列（同一仓库别的项目的队列不动）、还原被忽略的定制文件和没被 git 跟踪的 `OPS.md`、删掉导出文件。恢复点之后才进队列的记录会移到恢复点的 `after-snapshot/` 下（输出的 `after_snapshot`），请用户决定怎么补记。已经提交了安装改动的，它会拒绝：先 `git revert` 那次提交（不要 `reset --hard`），再运行 `restore`。然后按输出的 `bmadx_version` 用第 3 步的命令把 bmadx 技能装回旧版（`tree/v<旧版本>`）。`status_same` 为 false 时请用户对照恢复点里 `meta.json` 的 `status` 核对。下次重来要重新冻结、重新导出（换一个批次）。
 
 ## 2. 安装 BMad 的 core-tools 与 method（固定版本）
 
@@ -267,7 +269,7 @@ checks.ticket = [
     - 部署、回退：`--object <机器/服务，如 test-1/api> --content <提交号或版本> --reason --result <成功|失败>`
     - 设置：`--object <机器/服务 设置项> --content <改前 → 改后> --reason --result`
     - 服务器：`--object <机器> --content <做了什么> --reason --result`
-    - 缺的字段问用户，不要编；事情发生在过去时加 `--time "YYYY-MM-DD HH:MM"`。
+    - 缺的字段问用户，不要编；事情发生在过去时加 `--time "YYYY-MM-DD HH:MM"`。对象写成 prod、production、正式、生产、线上这类正式机名字的，脚本会拒收：那是正式环境的事。
   - 只是看到的情况（比如「测试机延迟升高」），没有改动：`--type 观察 --content … --reason <在哪看到的>`；改动之后的效果：`--type 结果 --content … --ref <是哪次改动>`。
   - 测试下来正式环境也要照做的、代码以外的改动（环境变量、设置、服务器参数）：`--type 上正式 --object <服务> --content <要做的事，环境变量只写变量名> --reason`。定版时运营者选进 CHANGELOG 的「升级注意」，正式环境上线时照做。
   - 还没做的事用 `--type 待办 --content … --reason … --due <到期时间，定不了写「未定」>`，决定先不做的用 `--type 暂缓 --due <什么情况下重新考虑>`；做完或放弃时用 `--type 完成 --ref <编号> --result …` 或 `--type 放弃 --ref <编号> --reason …` 关掉。记错了用 `--type 更正 --ref <编号> --content <正确的说法> --reason`，不改旧行。
@@ -275,7 +277,7 @@ checks.ticket = [
   - 记录写进被操作的那个项目：在一个会话里操作了别的项目 B 的测试服务器，用 B 自己的脚本记到 B 的 `STAGING-LOG.md`：`uv run <B 的根目录>/_bmad/bmadx/scripts/envlog.py --project-root <B 的根目录> add ...`（`--project-root` 写在 `add` 前面）。B 没装 bmadx 0.4.0 时告诉用户，不要记到当前项目。
   - 改测试服务器上的设置不是开发任务：不建工单、不写 plan，也不改 CHANGELOG、memlog 和文档。同一件事里需要改仓库文件的部分（比如默认值、部署脚本、仓库里的配置文件），另外建一张工单，工单里写明记录的编号。
   - 不写密钥、密码、令牌的真实值，只写「已轮换」「改成环境变量 XXX」这类说法。
-- 「把工单 X 转成测试环境记录」：先向用户确认转换，以及工单之后标为 dropped。改动还没执行的记成 `待办`（到期时间问用户，定不了写「未定」）；已经执行的，请用户给出改前改后和结果，记成对应类型的事件，没有证据不要记成事件。都带上 `--source <专项文件夹>/<工单编号>`（如 `initiative-checkout/1.2`，只写编号会被拒：不同专项里同号的工单会混；同一张工单记过就沿用那一条，不会重复）。确认记录已经进了队列，再请 Sofia 把工单标为 dropped，Notes 写 `Dropped: 转为测试环境记录 <编号>`。
+- 「把工单 X 转成测试环境记录」：先向用户确认转换，以及工单之后标为 dropped。改动还没执行的记成 `待办`（到期时间问用户，定不了写「未定」）；已经执行的，请用户给出改前改后和结果，记成对应类型的事件，没有证据不要记成事件。都带上 `--source <专项文件夹>/<工单编号>`（如 `initiative-checkout/1.2`，只写编号会被拒：不同专项里同号的工单会混；同一张工单同一类记录记过就沿用那一条，不会重复）。确认记录已经进了队列，再请 Sofia 把工单标为 dropped，Notes 写 `Dropped: 转为测试环境记录 <编号>`。
 - 正式环境的反馈：运营者把正式部署目录里记的反馈条目（带 `F-` 编号）贴给 Sofia 时，她当普通输入建工单，Notes 写 `Feedback: F-YYMMDD-xxx`（不写仓库外的路径）；决定不做的建好后直接标 `dropped`。定版时，来自这类工单的 CHANGELOG 条目末尾带上同一个 `F-` 编号。
 - 推送、定版、线上测试：
   - **本目录的对话只操作测试服务器，不操作正式服务器；正式环境的事交给运营者另行安排。**

@@ -63,6 +63,21 @@ EXPORT_COLUMNS = ("原编号", "时间", "类型", "服务", "内容", "原因",
 EXPORT_FIELDS = ("id", "time", "type", "object", "content", "reason", "approved", "rollback", "due", "source", "result",
                  "ref")
 STAGING_TYPE = {"上线": "部署"}  # 测试环境里旧的「上线」就是部署
+# 和 envlog.py 的 SECRET_RES 一样（本脚本单独运行，不导入它）：旧记录里像密钥的值不搬进新文件
+SECRET_RES = [
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),
+    re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}"),
+    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bxox[abprs]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"\b\d{6,12}:[A-Za-z0-9_-]{30,}\b"),
+    re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}"),
+    re.compile(r"://[^/\s:@]+:[^/\s@]{4,}@"),
+    re.compile(r"(?i)\b(?:password|passwd|pwd|secret|token|api[_-]?key)\s*[:=：]\s*(?!<)(?-i:(?![A-Z][A-Z0-9_]*\b))"
+               r"(?=[^\s<>]*\d)[^\s<>]{6,}"),
+    re.compile(r"(?:密码|口令|密钥|令牌)\s*(?:是|为)?\s*[:=：]?\s*(?!<)(?![A-Z][A-Z0-9_]*\b)"
+               r"(?=[A-Za-z0-9!@#$%^&*_+=./-]*\d)[A-Za-z0-9!@#$%^&*_+=./-]{6,}"),
+]
 
 
 class MigrateError(Exception):
@@ -112,6 +127,40 @@ def bmadx_dir(root: Path) -> Path:
 
 def queue_dir(root: Path) -> Path:
     return bmadx_dir(root) / "ops-pending" / project_key(root)
+
+
+def flat_queue(root: Path) -> list[Path]:
+    """0.3.0 平铺在 ops-pending/ 下的旧队列：不知道属于哪个项目。"""
+    return sorted((bmadx_dir(root) / "ops-pending").glob("*.json"))
+
+
+def queue_manifest(root: Path) -> dict[str, str]:
+    """本项目队列和平铺旧队列的文件清单 {相对 ops-pending 的路径: 内容哈希}。"""
+    base = bmadx_dir(root) / "ops-pending"
+    out = {}
+    for f in sorted(queue_dir(root).glob("*.json")) + flat_queue(root):
+        with contextlib.suppress(OSError):
+            out[f.relative_to(base).as_posix()] = hashlib.sha256(f.read_bytes()).hexdigest()
+    return out
+
+
+def tmp_dir(root: Path) -> Path:
+    return Path(git(root, "rev-parse", "--absolute-git-dir", check=True).stdout.strip()) / "bmadx-tmp"
+
+
+def find_secret(rec: dict) -> str:
+    for k in OLD_FIELDS:
+        if any(rx.search(str(rec.get(k) or "")) for rx in SECRET_RES):
+            return k
+    return ""
+
+
+def default_project_name(root: Path) -> str:
+    """主检出目录里这个项目的目录名：在 git 链接工作树里运行时，工作树目录名不是项目名。"""
+    prefix = git(root, "rev-parse", "--show-prefix").stdout.strip().strip("/")
+    common = common_dir(root)
+    main = common.parent if common.name == ".git" else root
+    return (main / prefix).name if prefix else main.name
 
 
 @contextlib.contextmanager
@@ -180,19 +229,20 @@ def parse_old(text: str) -> tuple[list[dict], list[str]]:
     return recs, bad
 
 
-def read_queue_files(files: list[Path], where: str) -> tuple[list[dict], list[str]]:
+def read_queue_files(files: list[Path], legacy: bool) -> tuple[list[dict], list[str]]:
     recs, bad = [], []
     for f in files:
         try:
             raw = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            bad.append(f"{where}{f.name}：读不出来")
+            bad.append(f"queue:{f.name}：读不出来")
             continue
         if not OLD_ID_RE.match(str(raw.get("id", ""))) or raw.get("type") not in OLD_TYPES:
             continue  # 已经是新格式（S-）的不归迁移管
         rec = {k: normalize(raw.get(k, "")) for k in OLD_FIELDS}
-        rec["where"] = f"queue:{where}{f.name}"
+        rec["where"] = f"queue:{f.name}"  # 接口约定第 4 节：queue:<文件名>
         rec["file"] = str(f)
+        rec["legacy_flat"] = legacy
         rec["seq"] = raw.get("seq", 0)
         recs.append(rec)
     return recs, bad
@@ -222,23 +272,28 @@ def gather(root: Path) -> dict:
             branch, more = parse_old(r.stdout)
             bad += [b for b in more if b not in bad]
     rows, clashes = {}, []
-    for r in work + [r | {"where": f"{rb}:{r['where']}"} for r in branch]:
+    for r in work + branch:  # 只在发布分支上的行也写成 OPS.md:<行号>（接口约定第 4 节）
         cur = rows.get(r["id"])
         if cur is None:
             rows[r["id"]] = r
         elif not same_old(cur, r):
             clashes.append(f"{r['id']}：{cur['where']} 和 {r['where']} 内容不同")
-    old_flat = sorted((bmadx_dir(root) / "ops-pending").glob("*.json"))
-    q1, b1 = read_queue_files(sorted(queue_dir(root).glob("*.json")), f"{project_key(root)}/")
-    q2, b2 = read_queue_files(old_flat, "")
+    q1, b1 = read_queue_files(sorted(queue_dir(root).glob("*.json")), False)
+    q2, b2 = read_queue_files(flat_queue(root), True)
     bad += b1 + b2
-    queued = []
+    queued, seen = [], {}
     for r in q1 + q2:
         cur = rows.get(r["id"])
+        other = seen.get(r["id"])
         if cur is not None and same_old(cur, r):
             r["dup"] = True  # 已经提交过，只是队列没清
         elif cur is not None:
             clashes.append(f"{r['id']}：{cur['where']} 和 {r['where']} 内容不同")
+        elif other is not None and same_old(other, r):
+            r["dup"] = True  # 新旧两处队列里同一条
+        elif other is not None:
+            clashes.append(f"{r['id']}：新旧两处队列里内容不同")
+        seen.setdefault(r["id"], r)
         queued.append(r)
     return {"rows": list(rows.values()), "queued": queued, "bad": bad, "clashes": clashes,
             "ops_tracked": git(root, "ls-files", "--error-unmatch", "--", OPS_FILE).returncode == 0}
@@ -252,13 +307,19 @@ def classify(g: dict, assign: dict[str, str]) -> dict:
         env = r["env"].lower()
         if rid in assign:
             dest[rid] = assign[rid]
+        elif r.get("legacy_flat"):
+            continue  # 平铺的旧队列不知道属于哪个项目：由运营者用 --assign 认领
         elif env in PROD_ENVS:
             dest[rid] = "prod"
         elif env in STAGING_ENVS or env.startswith(("test-", "staging-")):
             dest[rid] = "staging"
     for rid, r in allrecs.items():
-        if rid not in dest and r["type"] in CLOSE_TYPES and r["ref"] in dest:
+        if r["type"] not in CLOSE_TYPES or r["ref"] not in dest or rid in assign or r.get("legacy_flat"):
+            continue
+        if rid not in dest:
             dest[rid] = dest[r["ref"]]
+        elif dest[rid] != dest[r["ref"]]:
+            del dest[rid]  # 自己标的环境和它关闭的那条不一样：问运营者
     out = {"prod": [], "staging": [], "unknown": []}
     for rid, r in sorted(allrecs.items(), key=lambda kv: (kv[1]["time"], kv[1].get("seq", 0), kv[0])):
         out[dest.get(rid, "unknown")].append(r)
@@ -272,6 +333,10 @@ def dirty_paths(root: Path) -> list[str]:
 
 def precheck(root: Path) -> list[str]:
     problems = []
+    branch = git(root, "symbolic-ref", "-q", "--short", "HEAD").stdout.strip()
+    rb = release_branch(root)
+    if not rb or branch != rb:
+        problems.append(f"当前在 {branch or '游离 HEAD'}，不是发布分支 {rb or '（找不到 main 或 master）'}：先切过去")
     dirty = dirty_paths(root)
     if dirty:
         problems.append("这些已跟踪的路径有未提交的改动，先由运营者提交或另存：" + "、".join(dirty[:10]))
@@ -287,8 +352,12 @@ def precheck(root: Path) -> list[str]:
 def preview(root: Path, assign: dict[str, str] | None = None) -> dict:
     g = gather(root)
     c = classify(g, assign or {})
-    brief = lambda r: {k: r.get(k) for k in ("id", "time", "type", "env", "object", "content", "where")}
+    brief = lambda r: {k: r.get(k) for k in ("id", "time", "type", "env", "object", "content", "where")} | (
+        {"legacy_flat": True} if r.get("legacy_flat") else {})
+    secrets = [f"{r['id']}（{r['where']}）的「{k}」" for r in c["prod"] + c["staging"] + c["unknown"]
+               if (k := find_secret(r))]
     return {"ops_file": (root / OPS_FILE).is_file(), "queued": len([r for r in g["queued"] if not r.get("dup")]),
+            "secrets": secrets,
             "queued_already_committed": [r["id"] for r in g["queued"] if r.get("dup")],
             "prod": [brief(r) for r in c["prod"]], "staging": [brief(r) for r in c["staging"]],
             "unknown": [brief(r) for r in c["unknown"]], "unreadable": g["bad"], "clashes": g["clashes"],
@@ -319,9 +388,13 @@ def cmd_check(args) -> dict:
     root = root_of(args)
     p = preview(root, parse_assign(args.assign))
     problems = precheck(root)
-    return {"ok": not problems and not p["unknown"] and not p["clashes"] and not p["unreadable"],
-            "problems": problems, **public(p),
-            "next": "problems、unknown、clashes、unreadable 都为空才能迁移；unknown 由运营者定去向，用 --assign 编号=prod|staging"}
+    waiting = (bmadx_dir(root) / EXPORT).is_file()
+    return {"ok": not problems and not p["unknown"] and not p["clashes"] and not p["unreadable"] and not p["secrets"],
+            "problems": problems, "waiting_receipt": waiting, "project_name": default_project_name(root), **public(p),
+            "next": ("在等运维侧回执：拿到回执后运行 finish；失败要回退时运行 restore" if waiting else
+                     "problems、unknown、clashes、unreadable、secrets 都为空才能迁移；unknown 由运营者定去向，"
+                     "用 --assign 编号=prod|staging（平铺的旧队列 legacy_flat 不知道属于哪个项目，要运营者认领）；"
+                     "secrets 里的值先由运营者在 OPS.md 或队列里改成「已轮换」这类说法")}
 
 
 def installed_version(root: Path) -> str:
@@ -336,33 +409,45 @@ def installed_version(root: Path) -> str:
 
 def cmd_snapshot(args) -> dict:
     root = root_of(args)
-    problems = precheck(root)
-    if problems:
-        raise MigrateError("前置检查没通过：" + "；".join(problems))
-    batch = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
-    snap = bmadx_dir(root) / f"migrate-{batch}"
-    snap.mkdir(parents=True)
-    head = git(root, "rev-parse", "HEAD", check=True).stdout.strip()
-    status = git(root, "status", "--porcelain", "--untracked-files=all", check=True).stdout
-    pend = bmadx_dir(root) / "ops-pending"
-    if pend.is_dir():
-        shutil.copytree(pend, snap / "ops-pending")
-    ignored = git(root, "ls-files", "--others", "--ignored", "--exclude-standard", "--", "_bmad/custom").stdout.split("\n")
-    kept = []
-    for rel in filter(None, ignored):
-        src = root / rel
-        if src.is_file():
-            dst = snap / "ignored" / rel
+    with locked(bmadx_dir(root)):  # 持锁：快照和队列清单要和 apply 看到的一致
+        problems = precheck(root)
+        if problems:
+            raise MigrateError("前置检查没通过：" + "；".join(problems))
+        batch = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
+        snap = bmadx_dir(root) / f"migrate-{batch}"
+        try:
+            snap.mkdir(parents=True)
+        except FileExistsError:
+            raise MigrateError(f"恢复点 {snap} 已经存在：过一秒再试") from None
+        head = git(root, "rev-parse", "HEAD", check=True).stdout.strip()
+        status = git(root, "status", "--porcelain", "--untracked-files=all", check=True).stdout
+        base = bmadx_dir(root) / "ops-pending"
+        manifest = queue_manifest(root)
+        for rel in manifest:
+            dst = snap / "ops-pending" / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(src, dst)
-            kept.append(rel)
-    meta = {"batch": batch, "head": head, "branch": git(root, "symbolic-ref", "-q", "--short", "HEAD").stdout.strip(),
-            "status": status, "ignored": kept, "bmadx_version": installed_version(root),
-            "ops_tracked": git(root, "ls-files", "--error-unmatch", "--", OPS_FILE).returncode == 0,
-            "queue_existed": pend.is_dir(), "project_key": project_key(root)}
-    (snap / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
+            shutil.copy2(base / rel, dst)
+        ignored = git(root, "ls-files", "--others", "--ignored", "--exclude-standard", "--",
+                      "_bmad/custom").stdout.split("\n")
+        kept = []
+        for rel in filter(None, ignored):
+            src = root / rel
+            if src.is_file():
+                dst = snap / "ignored" / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+                kept.append(rel)
+        ops_tracked = git(root, "ls-files", "--error-unmatch", "--", OPS_FILE).returncode == 0
+        if (root / OPS_FILE).is_file() and not ops_tracked:  # 没被 git 跟踪的 OPS.md：checkout 恢复不了，存一份
+            shutil.copy2(root / OPS_FILE, snap / OPS_FILE)
+        meta = {"batch": batch, "head": head,
+                "branch": git(root, "symbolic-ref", "-q", "--short", "HEAD").stdout.strip(),
+                "status": status, "ignored": kept, "bmadx_version": installed_version(root),
+                "ops_tracked": ops_tracked, "ops_untracked_saved": (snap / OPS_FILE).is_file(),
+                "queue": manifest, "project_key": project_key(root)}
+        (snap / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1), encoding="utf-8")
     return {"ok": True, "snapshot": str(snap), "batch": batch, "head": head[:7], "bmadx_version": meta["bmadx_version"],
-            "ignored_saved": len(kept)}
+            "ignored_saved": len(kept), "queue_saved": len(manifest)}
 
 
 def load_snapshot(root: Path, path: str) -> tuple[Path, dict]:
@@ -386,7 +471,9 @@ def to_staging(r: dict, idmap: dict[str, str]) -> dict:
     if extra:
         rec["content"] = normalize(f"{rec['content']}（{extra}）")
     if r["type"] in CLOSE_TYPES or r["ref"]:
-        rec["ref"] = idmap.get(r["ref"], r["ref"])
+        # 指向已导出的正式记录的，标上「正式:」，免得被当成本文件里的编号；原编号写进内容末尾
+        rec["ref"] = idmap.get(r["ref"], f"正式:{r['ref']}" if OLD_ID_RE.match(r["ref"]) else r["ref"])
+        rec["content"] = normalize(f"{rec['content']}（原编号 {r['id']}）")
     else:
         rec["ref"] = r["id"]  # 原编号写进「关联」
     return rec
@@ -411,8 +498,10 @@ def export_text(name: str, batch: str, head: str, rows: list[dict]) -> str:
     return "".join(out)
 
 
-def atomic_write(p: Path, data: bytes) -> None:
-    fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=f".{p.name}.", suffix=".tmp")
+def atomic_write(p: Path, data: bytes, tmp: Path | None = None) -> None:
+    """原子替换：临时文件放在 git 目录里（进程被强杀也不会在工作区留下未跟踪的文件）；跨文件系统时退回目标目录。"""
+    d = tmp if tmp is not None and tmp.exists() and os.stat(tmp).st_dev == os.stat(p.parent).st_dev else p.parent
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=f".{p.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as fh:
             fh.write(data)
@@ -430,7 +519,11 @@ def cmd_apply(args) -> dict:
         problems = precheck(root)
         if git(root, "rev-parse", "HEAD").stdout.strip() != meta["head"]:
             problems.append("HEAD 和保存恢复点时不一样了：重新 check、snapshot")
+        if queue_manifest(root) != meta.get("queue", {}):
+            problems.append("队列和保存恢复点时不一样了（中间又记了记录）：重新 check、snapshot")
         p = preview(root, assign)
+        if p["secrets"]:
+            problems.append("这些记录里像有密钥的真实值，先改成「已轮换」这类说法：" + "、".join(p["secrets"]))
         if p["unknown"]:
             problems.append("还有没定去向的记录：" + "、".join(r["id"] for r in p["unknown"]))
         if p["clashes"] or p["unreadable"]:
@@ -442,32 +535,43 @@ def cmd_apply(args) -> dict:
         committed_ids = {r["id"] for r in p["_g"]["rows"]}
         file_rows = [to_staging(r, idmap) for r in c["staging"] if r["id"] in committed_ids]
         queue_rows = [(r, to_staging(r, idmap)) for r in c["staging"] if r["id"] not in committed_ids]
+        q = queue_dir(root)
+        taken = [rec["id"] for _, rec in queue_rows if (q / f"{rec['id']}.json").exists()]
+        if taken:
+            raise MigrateError("新队列里已经有同号的记录：" + "、".join(taken) + "，请人工核对")
+        if args.project_name is None and git(root, "rev-parse", "--absolute-git-dir").stdout.strip() != str(
+                common_dir(root)) and c["prod"]:
+            raise MigrateError(f"在 git 链接工作树里运行：用 --project-name 写明运营者登记的项目名"
+                               f"（主检出里的目录名是 {default_project_name(root)}）")
+        tmp = tmp_dir(root)
+        tmp.mkdir(parents=True, exist_ok=True)
         try:
             if meta["ops_tracked"]:
                 git(root, "mv", "--", OPS_FILE, LOG_FILE, check=True)
             elif (root / OPS_FILE).exists():
                 (root / OPS_FILE).rename(root / LOG_FILE)
             text = HEADER + "".join(to_row(r, FIELDS) + "\n" for r in file_rows)
-            atomic_write(root / LOG_FILE, text.encode("utf-8"))
+            atomic_write(root / LOG_FILE, text.encode("utf-8"), tmp)
             export = bmadx_dir(root) / EXPORT
             info = {}
             if c["prod"]:
-                data = export_text(args.project_name or root.name, meta["batch"], meta["head"], c["prod"])
-                atomic_write(export, data.encode("utf-8"))
+                data = export_text(args.project_name or default_project_name(root), meta["batch"], meta["head"],
+                                   c["prod"])
+                atomic_write(export, data.encode("utf-8"), tmp)
                 info = {"export": str(export), "export_hash": hashlib.sha256(data.encode("utf-8")).hexdigest()[:12],
                         "export_count": len(c["prod"])}
-            q = queue_dir(root)
             q.mkdir(parents=True, exist_ok=True)
             for old, rec in queue_rows:
                 atomic_write(q / f"{rec['id']}.json",
-                             json.dumps(rec | {"seq": old.get("seq", 0)}, ensure_ascii=False).encode("utf-8"))
+                             json.dumps(rec | {"seq": old.get("seq", 0)}, ensure_ascii=False).encode("utf-8"), tmp)
             for r in p["_g"]["queued"]:  # 旧格式的队列文件：已转成新格式、已导出或已提交过的，都删掉
                 Path(r["file"]).unlink(missing_ok=True)
         except (OSError, MigrateError) as e:
             raise MigrateError(f"迁移中途失败（{e}）：用 restore --snapshot {snap} 恢复", 2) from e
     return {"ok": True, "batch": meta["batch"], "staging_rows": len(file_rows), "staging_queued": len(queue_rows),
             "prod_rows": len(c["prod"]), **info, "snapshot": str(snap),
-            "next": ("把导出文件的路径和哈希交给运营者，在正式部署目录运行 bmadops-setup 导入；拿到回执后运行 finish"
+            "next": ("把导出文件的路径和哈希交给运营者，在正式部署目录运行 bmadops-setup 导入；拿到回执后运行 finish。"
+                     "等回执期间迁移改动没提交：不要跑 bmad-build、envlog flush、定版，也不要 git stash 或 checkout"
                      if c["prod"] else "没有正式环境的记录，不用导出；安装改动可以直接由运营者提交")}
 
 
@@ -485,11 +589,22 @@ def cmd_restore(args) -> dict:
             git(root, "checkout", "HEAD", "--", *tracked, check=True)
         if git(root, "ls-files", "--error-unmatch", "--", LOG_FILE).returncode != 0:
             (root / LOG_FILE).unlink(missing_ok=True)
-        pend = bmadx_dir(root) / "ops-pending"
-        if pend.exists():
-            shutil.rmtree(pend)
-        if (snap / "ops-pending").is_dir():
-            shutil.copytree(snap / "ops-pending", pend)
+        # 只还原本项目的队列和平铺的旧队列，别的项目的队列不动；恢复点之后新进来的文件移到恢复点里，不删
+        base = bmadx_dir(root) / "ops-pending"
+        saved = meta.get("queue", {})
+        later = []
+        for rel in queue_manifest(root):
+            if rel not in saved:
+                dst = snap / "after-snapshot" / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(base / rel), dst)
+                later.append(rel)
+        for rel in saved:
+            dst = base / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(snap / "ops-pending" / rel, dst)
+        if meta.get("ops_untracked_saved"):
+            shutil.copy2(snap / OPS_FILE, root / OPS_FILE)
         for rel in meta.get("ignored", []):
             dst = root / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -497,7 +612,9 @@ def cmd_restore(args) -> dict:
         (bmadx_dir(root) / EXPORT).unlink(missing_ok=True)
         now = git(root, "status", "--porcelain", "--untracked-files=all").stdout
     return {"ok": True, "status_same": now == meta["status"], "bmadx_version": meta.get("bmadx_version", ""),
-            "next": "按 bmadx_version 卸回旧版技能；status_same 为 false 时，对比恢复点里 meta.json 的 status 人工核对"}
+            "after_snapshot": [str(snap / "after-snapshot" / r) for r in later],
+            "next": "按 bmadx_version 卸回旧版技能；status_same 为 false 时，对比恢复点里 meta.json 的 status 人工核对；"
+                    "after_snapshot 里是恢复点之后才进队列的记录，已移出队列，请人工决定怎么补记"}
 
 
 def cmd_finish(args) -> dict:
@@ -506,7 +623,7 @@ def cmd_finish(args) -> dict:
     if not export.is_file():
         raise MigrateError(f"找不到导出文件 {export}")
     data = export.read_bytes()
-    m = re.search(r"^- 批次: (\S+)$", data.decode("utf-8"), re.MULTILINE)
+    m = re.search(r"^- 批次: (\S+)$", data.decode("utf-8", errors="replace"), re.MULTILINE)
     actual = hashlib.sha256(data).hexdigest()[:12]
     if not m or m.group(1) != args.batch or actual != args.hash.strip().lower():
         raise MigrateError(f"回执和本地导出文件对不上（本地批次 {m.group(1) if m else '读不到'}，哈希 {actual}）："
