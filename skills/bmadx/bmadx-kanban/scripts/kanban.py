@@ -76,6 +76,7 @@ from kb_release import (
     tag_check,
 )
 from kb_staging import staging_summary
+from kb_tidy import tidy
 from kb_unreleased import accept_state, output_matcher, unreleased
 from kb_versions import (
     CATEGORIES,
@@ -164,6 +165,7 @@ def cmd_scan(args) -> None:
                   "claude_memory": claude_memory(root)},
         "unreleased": None,
         "staging": None,
+        "tidy": None,
         "snapshot": None,
         "warnings": [],
     }
@@ -177,6 +179,7 @@ def cmd_scan(args) -> None:
         result["warnings"].append(f"产出目录 {rel(root, out_dir)} 不存在：还没有任何 BMad 产出")
         result["unreleased"] = unreleased(root, out_dir, scheme=cfg["version_scheme"])
         result["staging"] = scan_staging(root, [], result["unreleased"])
+        result["tidy"] = tidy(root, out_dir, [])
         print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
         return
 
@@ -250,6 +253,7 @@ def cmd_scan(args) -> None:
     if args.initiative:  # 待发布是全项目范围，只看一个专项时拿不到其他专项的验收状态
         result["unreleased"] = {"skipped": "只看单个专项时不计算待发布和流程外改动；去掉 --initiative 再看"}
         result["staging"] = {"skipped": "测试环境部分是全项目范围；去掉 --initiative 再看"}
+        result["tidy"] = {"skipped": "整理建议是全项目范围；去掉 --initiative 再看"}
     else:
         done_plans = {p for b in boards if isinstance(b, dict) for p in b.get("done_plans", [])}
         refs = {k: v for b in boards if isinstance(b, dict) for k, v in b.get("plan_refs", {}).items()}
@@ -258,6 +262,7 @@ def cmd_scan(args) -> None:
         if "error" not in u and u.get("release_commit"):
             mark_accept_states(root, out_dir, boards, u)
         result["staging"] = scan_staging(root, boards, u)
+        result["tidy"] = tidy(root, out_dir, result["initiatives"])
     print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
 
 
