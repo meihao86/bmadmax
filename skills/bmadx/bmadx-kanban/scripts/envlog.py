@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -61,8 +62,10 @@ ALIASES = {"deploy": "部署", "rollback": "回退", "setting": "设置", "serve
            "outcome": "结果", "promote": "上正式", "todo": "待办", "defer": "暂缓", "done": "完成", "drop": "放弃",
            "correct": "更正"}
 PROD_TYPES = ("上线",)  # 正式环境的类型：拒收
-# 对象写成正式机（prod-1/api、正式/api 这类）的也拒收：本目录只操作测试服务器
-PROD_OBJECT_RE = re.compile(r"(?i)(?:^|[\s/,，、])(?:(?:prod|production)(?:[-_.\d/]|\s|$)|正式|生产|线上)")
+# 对象写成正式机的也拒收：本目录只操作测试服务器。按「/」「:」、空白和逗号切开，有一段是 prod、prod-1、
+# production、正式、生产、线上（可带「机」「环境」）就算正式机；prod_catalog、线上测试、生产力显示这类不算
+PROD_OBJECT_RE = re.compile(r"(?i)(?:^|[\s/:,，、])(?:prod|production)(?:[-_.]?\d+)?(?=$|[\s/:,，、])"
+                            r"|(?:^|[\s/:,，、])(?:正式|生产|线上)(?:机|环境|服务器)?(?=$|[\s/:,，、])")
 REF_TYPES = ("结果", "更正")  # 「关联」必须指向已有记录的类型（完成、放弃另外要求指向还开着的条目）
 EVENT_TYPES = ("部署", "回退", "设置", "服务器", "观察", "结果")
 OPEN_TYPES = ("待办", "暂缓", "上正式")  # 被「完成」「放弃」关闭之前一直开着
@@ -142,6 +145,17 @@ def project_key(root: Path) -> str:
     """项目在仓库里的相对路径（仓库根是「_root」）：同一个仓库里有几个 BMad 项目时，各用各的队列。"""
     prefix = git(root, "rev-parse", "--show-prefix").stdout.strip().strip("/")
     return re.sub(r"[^0-9A-Za-z._-]", "_", prefix) if prefix else "_root"
+
+
+def export_waiting(root: Path) -> bool:
+    """bmadx-install 的迁移在等运维侧回执：导出文件还在。这期间不能 flush、定版。"""
+    return (common_dir(root) / "bmadx" / "prod-export.md").is_file()
+
+
+def record_digest(rec: dict) -> str:
+    """一条记录各字段内容的哈希：定版计划用它认出确认之后又被改过的队列记录。"""
+    return hashlib.sha256(json.dumps({k: normalize(rec.get(k)) for k in FIELDS}, ensure_ascii=False,
+                                     sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 
 def queue_dir(root: Path) -> Path:
@@ -312,7 +326,7 @@ def load_all(root: Path) -> tuple[list[dict], list[dict], list[str]]:
                      "请人工核对后用 envlog.py add 重新记，再删掉这些文件")
     if (root / "OPS.md").is_file() and not p.is_file():
         warns.append("项目里还是旧的 OPS.md、没有 STAGING-LOG.md：重跑 /bmadx-install 迁移")
-    if (common_dir(root) / "bmadx" / "prod-export.md").is_file():
+    if export_waiting(root):
         warns.append("迁移在等运维侧回执（prod-export.md 还在）：迁移改动没提交，先别 flush、定版或跑 bmad-build")
     return recs, pending, warns
 
@@ -490,6 +504,8 @@ def cmd_flush(args) -> dict:
             raise OpsError("git 正在被别的操作占用（index.lock）：记录留在队列里，稍后再 flush", 2)
         if git(root, "status", "--porcelain", check=True).stdout.strip():
             raise OpsError("工作区有未提交的改动（可能有构建正在进行）：记录留在队列里，工作区干净后再 flush", 2)
+        if export_waiting(root):
+            raise OpsError("迁移在等运维侧回执（prod-export.md 还在）：记录留在队列里，先跑完迁移的 finish 或 restore", 2)
         if (common_dir(root) / "bmadx" / "release-state.json").exists():
             raise OpsError("有一次没做完的定版：先用定版技能 release-apply --resume 做完，记录留在队列里", 2)
         p = root / LOG_FILE

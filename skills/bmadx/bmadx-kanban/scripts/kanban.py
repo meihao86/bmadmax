@@ -10,8 +10,8 @@
   release-plan [--since <起点>]  按日期定版：列出还没定版的日子和还开着的「上正式」（只读）
   release-apply --plan <文件|->  按日期定版：按确认过的计划打标签，提交 CHANGELOG.md、STAGING-LOG.md
                                  （和运营者同意的 README.md），不推送；--resume 接着做上一次没做完的
-  tag-check --tag <标签>         semver 定版：标签归一化后（补 v）在本地和远端有没有被占用
-  semver-apply --tag <标签> --files <文件,…> [--promote <文件|->]
+  tag-check --tag <标签>         semver 定版：标签归一化后（补 v）有没有被占用，并给出队列快照
+  semver-apply --tag <标签> --files <文件,…> --queue <JSON> [--promote <文件|->]
                                  semver 定版：技能写好 CHANGELOG 等文件后，把「上正式」接进升级注意、写 STAGING-LOG.md、
                                  提交并打标签（不推送）；中断后用 release-apply --resume 续跑
 
@@ -394,7 +394,10 @@ def cmd_release(args) -> None:
             promote = json.loads(raw)
             if not isinstance(promote, list):
                 raise ReleaseError("--promote 要是 JSON 列表")
-            out = semver_apply(root, cfg["version_scheme"], args.tag, args.files.split(","), promote)
+            queue = json.loads(args.queue)
+            if not isinstance(queue, dict):
+                raise ReleaseError("--queue 要是 tag-check 输出的 staging_queue（JSON 对象）")
+            out = semver_apply(root, cfg["version_scheme"], args.tag, args.files.split(","), promote, queue)
         else:
             if args.resume:
                 plan = None
@@ -431,6 +434,8 @@ def main() -> None:
     sv = sub.add_parser("semver-apply", help="semver 定版：提交技能写好的文件和 STAGING-LOG.md、打标签")
     sv.add_argument("--tag", required=True, help="这次定版的标签")
     sv.add_argument("--files", required=True, help="技能改好的文件，逗号分隔，必须含 CHANGELOG.md")
+    sv.add_argument("--queue", required=True,
+                    help="tag-check 输出的 staging_queue 原样传入（JSON）：只写确认时就在队列里的记录")
     sv.add_argument("--promote", help="选进这一版的「上正式」JSON 列表（[{id, scope, text}]）所在文件，- 表示 stdin")
     args = ap.parse_args()
     {"scan": cmd_scan, "write": cmd_write, "release-plan": cmd_release, "release-apply": cmd_release,

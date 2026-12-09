@@ -15,7 +15,7 @@ SEMVER_TAG_RE = re.compile(r"^(v?)(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)"
                            r"(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?$")
 # 日期 tag：v26.12.05 / v26.12.05.1（两位年份，2000–2099 年），旧格式 v2026.12.05 / v2026.12.05.2；
 # 月、日固定两位，序号从 1 起、不带前导零
-DATE_TAG_RE = re.compile(r"^v?(\d{2}|20\d{2})\.(\d{2})\.(\d{2})(?:\.([1-9]\d*))?$")
+DATE_TAG_RE = re.compile(r"^v(\d{2}|20\d{2})\.(\d{2})\.(\d{2})(?:\.([1-9]\d*))?$")
 SCHEMES = ("date", "semver")
 CC_RE = re.compile(r"^(\w+)(?:\(([^)]*)\))?(!)?[:：]\s*(.+)$")
 BREAKING_RE = re.compile(r"^BREAKING[ -]CHANGE[:：]", re.MULTILINE)

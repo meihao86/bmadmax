@@ -10,7 +10,9 @@ from kb_board import CONTAINER_PREFIXES
 from kb_common import git, read, rel
 
 # 根目录白名单（bmadx-standards 的 directory-structure.md）：目录、文件，加上各语言的锁文件和工具配置
-ROOT_DIRS = {"backend", "web", "admin", "shared", "deploy", "docs", "scripts", "tests", "_bmad", "_bmad-output",
+# apps/、packages/ 是 JS/TS 多包仓库的写法（规范的方式 B）
+ROOT_DIRS = {"backend", "web", "admin", "shared", "apps", "packages", "deploy", "docs", "scripts", "tests", "_bmad",
+             "_bmad-output",
              ".claude", ".agents", ".github", ".gitlab", ".vscode", ".devcontainer"}
 ROOT_FILES = {"README.md", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "STAGING-LOG.md", "kanban.md", "LICENSE",
               "LICENSE.md", "Makefile", "Dockerfile", "skills-lock.json", "CLAUDE.local.md"}

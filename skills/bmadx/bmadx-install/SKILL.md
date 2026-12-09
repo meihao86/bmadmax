@@ -33,17 +33,17 @@ disable-model-invocation: true
 2. **预览（只读）**：`uv run MIGRATE check`。把输出整理给用户：
    - `problems`：前置检查没过（不在发布分支上、安装会碰到的已跟踪路径有未提交的改动、有没做完的定版、`STAGING-LOG.md` 已经存在、上次的导出文件还在）。逐条请用户处理后重跑 `check`。
    - `prod`、`staging`：每条记录的去向（正式环境的导出，其余的进 `STAGING-LOG.md`）。
-   - `unknown`：没标环境、判断不了去向的，以及「完成」「放弃」自己标的环境和它关闭的那条不一样的。逐条问用户是正式还是测试，之后的 `check` 和 `apply` 都加上 `--assign <编号>=prod` 或 `=staging`。带 `legacy_flat` 的是 0.3.0 平铺的旧队列，不知道属于同一仓库里的哪个项目：先问用户是不是这个项目的，是才 `--assign`；不是的留着，到它所属的项目里迁移。
+   - `unknown`：没标环境、判断不了去向的，以及「完成」「放弃」自己标的环境和它关闭的那条不一样的。逐条问用户是正式还是测试，之后的 `check` 和 `apply` 都加上 `--assign <编号>=prod` 或 `=staging`。带 `legacy_flat` 的是 0.3.0 平铺的旧队列，不知道属于同一仓库里的哪个项目：先问用户是不是这个项目的，是就按正式或测试 `--assign`；不是的用 `--assign <编号>=other` 标出来（输出的 `other_project`），它原样留在平铺队列里，到它所属的项目里再迁移。`=other` 只能用于平铺的旧队列。
    - `secrets`：这些记录里像有密钥的真实值，迁移不会把它们搬进新文件。请用户先在 `OPS.md` 或队列文件里改成「已轮换」「改成环境变量 XXX」这类说法（并考虑轮换密钥），再重跑 `check`。
    - `project_name`：导出文件里的项目名默认值（主检出里的目录名）。和运营者在正式部署目录登记的不一样时，`apply` 加 `--project-name`。
    - `clashes`（同一个编号在两处内容不同）、`unreadable`（读不出来的行或队列文件）：列出来请用户人工处理，处理完重跑。
    - `queued`：队列里还没提交的旧记录条数。大于 0 时问用户：用旧版脚本先提交进 `OPS.md`（`uv run _bmad/bmadx/scripts/ops.py flush`，要在发布分支上、工作区干净），还是由迁移一并转换。选先提交的，提交完重跑 `check`。
 3. **保存恢复点**：`uv run MIGRATE snapshot`。记下输出的 `snapshot`（恢复点目录）和 `batch`（批次）。快照之后队列又进了记录时，`apply` 会拒绝，重新 `snapshot`。
 4. **迁移**：`uv run MIGRATE apply --snapshot <恢复点目录> [--assign …] [--project-name <项目名>]`。项目名写运营者在正式部署目录里用的名字，默认是主检出里的项目目录名；在 git 链接工作树里运行、有正式记录要导出时必须写。它持锁做完：`git mv OPS.md STAGING-LOG.md` 并改写成新格式（原编号写进「关联」），正式环境的行写进 `<git 公共目录>/bmadx/prod-export.md`，旧队列转成新格式。不提交。
-5. 迁移成功后接着做第 2 到 6 步（新版技能、定制、术语区块、bmad setup）。这些改动都**先不提交**：等运维侧回执。等回执期间告诉用户：这个项目的工作区一直有未提交的改动，不要跑 `bmad-build`、`envlog.py flush`、定版，也不要 `git stash`、`git checkout .` 或切分支（会冲掉迁移改动，旧队列却已经转换了）；要开发就在别的工作树里做。看板和 `envlog.py list` 会提示「在等回执」。
+5. 迁移成功后接着做第 2 到 6 步（新版技能、定制、术语区块、bmad setup）。这些改动都**先不提交**：等运维侧回执。等回执期间告诉用户：这个项目的工作区一直有未提交的改动，不要跑 `bmad-build`、`envlog.py flush`、定版，也不要 `git stash`、`git checkout .` 或切分支（会冲掉迁移改动，旧队列却已经转换了）；要开发就在别的工作树里做。看板和 `envlog.py list` 会提示「在等回执」；`envlog.py flush`、`release-plan`、`tag-check`、`semver-apply` 在导出文件还在时直接拒绝（退出码 2），在别的工作树里也一样。
 6. 输出有 `export` 时，把导出文件的路径、`export_hash`（文件哈希）和 `export_count`（条数）交给用户，请运营者在正式部署目录运行 `bmadops-setup` 导入。没有 `export` 时（没有正式环境的记录），不用等回执，汇报里请用户提交安装改动。
 7. **回执**：运营者转来的回执形如「项目 X，批次 B，导出文件哈希 H，N 条全部有去向，运维仓库提交 C」。运行 `uv run MIGRATE finish --batch <B> --hash <H>`：对得上就删掉导出文件，然后请用户提交安装和迁移的改动（`STAGING-LOG.md`、`AGENTS.md`、`CLAUDE.md`、技能目录、`skills-lock.json` 等）；对不上就停下，导出文件留着，请用户和运营者核对。
-8. **失败时**（运维侧写入之前）：`uv run MIGRATE restore --snapshot <恢复点目录>`。它撤掉 `git mv` 和改写、还原本项目的队列和平铺的旧队列（同一仓库别的项目的队列不动）、还原被忽略的定制文件和没被 git 跟踪的 `OPS.md`、删掉导出文件。恢复点之后才进队列的记录会移到恢复点的 `after-snapshot/` 下（输出的 `after_snapshot`），请用户决定怎么补记。已经提交了安装改动的，它会拒绝：先 `git revert` 那次提交（不要 `reset --hard`），再运行 `restore`。然后按输出的 `bmadx_version` 用第 3 步的命令把 bmadx 技能装回旧版（`tree/v<旧版本>`）。`status_same` 为 false 时请用户对照恢复点里 `meta.json` 的 `status` 核对。下次重来要重新冻结、重新导出（换一个批次）。
+8. **失败时**（运维侧写入之前）：`uv run MIGRATE restore --snapshot <恢复点目录>`。它撤掉 `git mv` 和改写、还原本项目的队列和平铺的旧队列（同一仓库别的项目的队列不动）、还原被忽略的定制文件和没被 git 跟踪的 `OPS.md`，删掉这次迁移自己写的导出文件和转换出来的队列文件。迁移之后才有的被忽略定制文件移到恢复点的 `ignored-added/` 下（输出的 `ignored_moved`）；恢复点之后才进队列的记录移到 `after-snapshot/` 下（输出的 `after_snapshot`），请用户决定怎么补记；导出文件不是这次迁移写的（比如同一仓库别的项目的），不删，输出的 `export_kept` 会写明。已经提交了安装改动的，它会拒绝：先 `git revert` 那次提交（不要 `reset --hard`），再运行 `restore`。然后按输出的 `bmadx_version` 用第 3 步的命令把 bmadx 技能装回旧版（`tree/v<旧版本>`）。`status_same` 为 false 时请用户对照恢复点里 `meta.json` 的 `status` 核对。下次重来要重新冻结、重新导出（换一个批次）。
 
 ## 2. 安装 BMad 的 core-tools 与 method（固定版本）
 
@@ -149,7 +149,7 @@ persistent_facts = [
 ```
 
 规则：
-- `persistent_facts` 是数组，BMad 把它追加在默认值后面，不会替换项目自己写的条目。写入时先读出已有的数组，去掉所有以 `[bmadx]` 开头的条目（包括旧版写的 OPS 那条），再在末尾加上本技能这次要写的那几条（见 4.8 的表），其他条目原样保留、顺序不变。
+- `persistent_facts` 是数组，BMad 把它追加在默认值后面，不会替换项目自己写的条目。写入时先读出已有的数组，去掉所有以 `[bmadx]` 开头的条目（包括旧版写的 OPS 那条），再在末尾加上本技能这次要写的那几条（见 4.8 的表），其他条目原样保留、顺序不变。写完逐个文件核对：以 `[bmadx]` 开头的条目正好是 4.8 表里列的那几条、各出现一次；不以它开头的条目数量和写入前一样；数组里的注释还在。对不上就停下，把写入前后的条目列给用户看。
 - 两个技能的 `customize.toml` 的 `[workflow]` 下没有 `persistent_facts` 时，不写这条，在汇报里说明。
 
 ### 4.4 评审也提合并和删除
@@ -174,7 +174,7 @@ BMad 按 `id` 合并审查时会**整项替换**，所以要写完整的一项�
 只改服务器上运行时的值（后台设置、服务器上的环境变量、数据库里的配置行、功能开关），或者是服务器操作，不用改仓库里的任何文件：这不是开发任务，不该建工单、写 plan。测试服务器上的事记进测试环境记录 `STAGING-LOG.md`；正式环境的事 bmadx 不做也不记，交给运营者另行安排。下面这条常驻规则（记为 STAGING）让 Sofia 和构建在源头拦住它：
 
 ```text
-[bmadx] Server operations are not development work. A request that only changes runtime state on a server (an admin setting, an environment variable on a server, a configuration row in a database, a feature flag) or is a server operation (deploy, restart, scaling, renewal, certificate), and needs no change to any version-controlled product or project file, is not a ticket: do not create a ticket or a plan for it, and do not edit CHANGELOG, memlog or documents for it. If it concerns the test server, record it with `uv run _bmad/bmadx/scripts/envlog.py add --type <部署|回退|设置|服务器|观察|待办|暂缓|上正式> ...` (an operation not yet carried out is a 待办; a non-code change that production must also receive is a 上正式), tell the user, and stop. If it concerns production, do not carry it out and do not record it: tell the user that production is handled by the operator separately. Bookkeeping files such as STAGING-LOG.md, CHANGELOG.md and kanban.md do not count as product files. When a request needs both, split it: record the server part and create a ticket only for the repository change, citing the record id in it. Only judge this for new requests; it does not change how existing tickets are refined, accepted or synced. Never write the real value of a secret, password or token into any record.
+[bmadx] Server operations are not development work. A request that only changes runtime state on a server (an admin setting, an environment variable on a server, a configuration row in a database, a feature flag) or is a server operation (deploy, restart, scaling, renewal, certificate), and needs no change to any version-controlled product or project file, is not a ticket: do not create a ticket or a plan for it, and do not edit CHANGELOG, memlog or documents for it. If it concerns the test server, record it with `uv run _bmad/bmadx/scripts/envlog.py add --type <部署|回退|设置|服务器|观察|待办|暂缓|上正式> ...` (an operation not yet carried out is a 待办; a non-code change that production must also receive is a 上正式), tell the user, and stop. If it concerns production, do not carry it out and do not record it: tell the user that production is handled by the operator separately. Bookkeeping files such as STAGING-LOG.md, CHANGELOG.md and kanban.md do not count as product files. When a request needs both, split it: record the test-server part (a production part is not recorded; tell the user it goes to the operator) and create a ticket only for the repository change, citing the record id in it. Only judge this for new requests; it does not change how existing tickets are refined, accepted or synced. Never write the real value of a secret, password or token into any record.
 ```
 
 它写进 `bmad-build.toml`、`bmad-build-auto.toml` 的 `[workflow]` 和 `bmad-agent-po.toml` 的 **`[agent]`**（Sofia 是 agent 技能，她的 `persistent_facts` 在 `[agent]` 表下）的 `persistent_facts`。规则同 4.3：先去掉以 `[bmadx]` 开头的条目，再加上这次要写的，其他条目保留；技能没有 `persistent_facts` 时不写，在汇报里说明。
@@ -278,7 +278,7 @@ checks.ticket = [
   - 改测试服务器上的设置不是开发任务：不建工单、不写 plan，也不改 CHANGELOG、memlog 和文档。同一件事里需要改仓库文件的部分（比如默认值、部署脚本、仓库里的配置文件），另外建一张工单，工单里写明记录的编号。
   - 不写密钥、密码、令牌的真实值，只写「已轮换」「改成环境变量 XXX」这类说法。
 - 「把工单 X 转成测试环境记录」：先向用户确认转换，以及工单之后标为 dropped。改动还没执行的记成 `待办`（到期时间问用户，定不了写「未定」）；已经执行的，请用户给出改前改后和结果，记成对应类型的事件，没有证据不要记成事件。都带上 `--source <专项文件夹>/<工单编号>`（如 `initiative-checkout/1.2`，只写编号会被拒：不同专项里同号的工单会混；同一张工单同一类记录记过就沿用那一条，不会重复）。确认记录已经进了队列，再请 Sofia 把工单标为 dropped，Notes 写 `Dropped: 转为测试环境记录 <编号>`。
-- 正式环境的反馈：运营者把正式部署目录里记的反馈条目（带 `F-` 编号）贴给 Sofia 时，她当普通输入建工单，Notes 写 `Feedback: F-YYMMDD-xxx`（不写仓库外的路径）；决定不做的建好后直接标 `dropped`。定版时，来自这类工单的 CHANGELOG 条目末尾带上同一个 `F-` 编号。
+- 正式环境的反馈：运营者把正式部署目录里记的反馈条目（带 `F-` 编号）贴给 Sofia 时，她先按 `F-` 编号查重（包括已 `dropped` 的工单）：已经有工单的不再新建，把新情况补进那张工单的 Notes；没有的当普通输入建工单，Notes 写 `Feedback: F-YYMMDD-xxx`（不写仓库外的路径）；决定不做的建好后直接标 `dropped`。定版时（日期和 semver 都一样），来自这类工单的 CHANGELOG 条目末尾带上同一个 `F-` 编号。
 - 推送、定版、线上测试：
   - **本目录的对话只操作测试服务器，不操作正式服务器；正式环境的事交给运营者另行安排。**
   - 推送和对外发版（如 GitHub Release）：先列出要推的提交和标签，用户确认后再执行；推送后核对远端的标签指向预期的提交。

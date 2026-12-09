@@ -24,7 +24,8 @@ disable-model-invocation: true
 
 「升级注意」写上线这一版时代码以外要做的事，每条一行：`- [<范围>] <要做的事>`，来自「上正式」的条目末尾加 `（S-YYMMDD-xxx）`。
 
-- 范围必填：compose 里的服务名（多个用顿号，如 `[web、api]`），或共享资源 `[共享:数据库]`、`[共享:设置]`、`[共享:网关]`、`[共享:数据卷 <卷名>]`，或整个项目都要做的 `[全部]`。
+- 范围必填：compose 里的服务名（多个用顿号，如 `[web、api]`），或共享资源 `[共享:数据库]`、`[共享:设置]`、`[共享:网关]`、`[共享:数据卷 <卷名>]`，或整个项目都要做的 `[全部]`。别的写法脚本会拒绝：英文逗号（`[web, api]`）、不在这四种里的共享资源、重复的服务名、测试机写法（`[test-1/api]`）、文件名（`[.env]`，改写成用到它的服务）。
+- 已发布版本的「升级注意」一条都不能改、删或调换顺序（运维侧按位置编号记执行状态），要补充就写进新的一版；CHANGELOG 里同一个版本也只能有一段。脚本定版时会对比提交前后的 CHANGELOG，违反就拒绝。
 - 要做的事一句话写清；环境变量只写变量名，不写值。
 - 来源：这一版的 plan 和提交里的数据库迁移、新增或改名的环境变量和设置项、要手动执行的步骤（不带编号）；运营者选进这一版的「上正式」（带 `S-` 编号）。都没有就不写这一节。
 - 「上正式」从扫描结果的 `staging.promote`（或日期定版计划的 `promote_candidates`）里选：列给用户，由用户确认哪些进这一版；没选的留到下一版，汇报里列出。带 `corrected` 的条目被更正过，先请用户看过再选。
@@ -73,7 +74,7 @@ uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" scan
 - 找出项目里写着版本号的文件：`package.json` 的 `version`、`pyproject.toml` 的 `[project] version`、`Cargo.toml` 的 `[package] version`、根目录的 `VERSION` 文件，以及 BMad 模块记录 `bmod-<code>/bmod.toml` 的 `[bmod] version`（不看点号开头的目录，那里是装好的副本；`bmad setup` 读这个值提示更新，发版时必须一起改）。只改确实存在的。`pyproject.toml` 写的是 `dynamic = ["version"]`（版本由 git tag 等决定）时不改它。这些文件里的版本号和上一个 tag 对不上时，告诉用户。
 - 找出会记录项目版本号的 lock 文件：`package-lock.json`、`uv.lock`、`Cargo.lock`。有的话，第 6 步用对应工具同步（`npm install --package-lock-only`、`uv lock`、`cargo update -p <包名>`），不要手改。
 - tag 的写法沿用上一个 tag（是否带 `v` 前缀）；还没有 tag 时用 `v` 前缀。
-- 请用户确认版本号或给出别的版本号。版本号必须是 `主.次.修订`，可以带预发布后缀（如 `1.2.0-rc.1`），不能带构建元数据（`+...`），否则下次扫描认不出这个 tag，会把这一版的改动再算一遍。新版本号必须按语义化版本大于上一个 tag，也不能小于版本号文件里的版本；运行 `uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" tag-check --tag <tag>`：本地或远端已经有同名、或只差 `v` 前缀的标签（如已有 `1.2.0` 时不能打 `v1.2.0`）时报错，请用户换一个；`remote_checked` 为 false 时确认单里写明「远端标签没核对」。
+- 请用户确认版本号或给出别的版本号。版本号必须是 `主.次.修订`，可以带预发布后缀（如 `1.2.0-rc.1`），不能带构建元数据（`+...`），否则下次扫描认不出这个 tag，会把这一版的改动再算一遍。新版本号必须按语义化版本大于上一个 tag，也不能小于版本号文件里的版本；运行 `uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" tag-check --tag <tag>`：本地或远端已经有同名、或只差 `v` 前缀的标签（如已有 `1.2.0` 时不能打 `v1.2.0`）时报错，请用户换一个；`remote_checked` 为 false 时确认单里写明「远端标签没核对」。输出里的 `staging_queue` 是此刻测试环境记录队列的快照，第 5 步写进确认单（条数），第 6 步原样交给 `--queue`：只有这些记录会写进这一版，之后才进队列的留到下一版；确认过的记录被改了或不见了，脚本会拒绝。迁移在等运维侧回执（`prod-export.md` 还在）时它会报错，先跑完迁移的 finish 或 restore。
 
 ## 4. 起草 changelog
 
@@ -133,12 +134,12 @@ uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" scan
 3. 把改好的文件交给脚本（`--files` 列出第 1、2 步改过的全部文件，逗号分隔，必须含 `CHANGELOG.md`，不要列 `STAGING-LOG.md`；没选「上正式」时不带 `--promote`）：
 
 ```bash
-uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" semver-apply --tag <tag> --files CHANGELOG.md,package.json --promote - <<'PROMOTE'
+uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" semver-apply --tag <tag> --files CHANGELOG.md,package.json --queue '<tag-check 输出的 staging_queue>' --promote - <<'PROMOTE'
 [{"id": "S-261208-b72", "scope": "api", "text": "新增环境变量 `WS_PING_INTERVAL`"}]
 PROMOTE
 ```
 
-   脚本先核对：在发布分支上、工作区里只有 `--files` 列出的改动、标签（归一化后）没被占用、CHANGELOG 里这个版本的段落正好一个、说明的格式（升级注意在最前、条目写成 `- [范围] 要做的事`、没有二级标题）和密钥。都通过后，把要写的全部内容存进进度文件，再写 `STAGING-LOG.md`（队列里的记录和每个选中条目的「完成」，结果写「已交给 <tag>」），只提交这几个文件（`chore(release): 发布 <tag>`），打带说明的标签（说明是这一版的 CHANGELOG 段落），确认队列记录进了提交后清队列。不推送。
+   脚本先核对：在发布分支上、工作区里只有 `--files` 列出的改动、标签（归一化后）没被占用、CHANGELOG 里这个版本的段落正好一个、别的版本段不重复、已发布版本的升级注意没被改动、说明的格式（升级注意在最前、条目写成 `- [范围] 要做的事` 且范围合规、没有二级标题）和密钥；确认过的队列记录还在且没变。文件末尾的链接定义（`[1.2.0]: https://…`）留在文件末尾，升级注意写进版本段落里。都通过后，把要写的全部内容存进进度文件，再写 `STAGING-LOG.md`（队列里的记录和每个选中条目的「完成」，结果写「已交给 <tag>」），只提交这几个文件（`chore(release): 发布 <tag>`），打带说明的标签（说明是这一版的 CHANGELOG 段落），确认队列记录进了提交后清队列。不推送。
 4. 成功时输出 `tags`、`files`、`promoted`、`staging_recorded`、`staging_cleared`（`staging_kept` 不为空时：这些队列文件和写进去的内容不一致，没清，请用户核对）和推送命令 `push`。运行 `git show --stat <tag>` 确认 tag 指向定版提交、提交里只有列出的文件。
 5. 运行看板刷新（bmadx-kanban 技能，或 `kanban.py scan` 后 `write`），让「六、待发布」清空。
 
@@ -163,11 +164,11 @@ uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" release-plan
 
 输出是一个 JSON：
 - 错误说「还有一次没做完的定版」：告诉用户，按 D5 的说明运行 `release-apply --resume` 接着做完，再从 D1 重新来。
-- `ok` 为 false：原样转述 `error`，停下。退出码 1 是参数或设置不对（比如版本方案不是 date、起点不存在）；退出码 2 是现在不安全：不在发布分支、工作区不干净、git 被占用、提交日期前后交错、起点不在主线上、本地或远端已有同名标签。
+- `ok` 为 false：原样转述 `error`，停下。退出码 1 是参数或设置不对（比如版本方案不是 date、起点不存在）；退出码 2 是现在不安全：不在发布分支、工作区不干净、git 被占用、迁移在等运维侧回执、提交日期前后交错、起点不在主线上、本地或远端已有同名标签。
 - 错误说要指定起点（项目还没有任何日期标签，或上一个日期标签不在主线上）：问用户从哪里开始算，然后加 `--since` 重跑。`--since YYYY-MM-DD` 从这一天算起（含这一天）；`--since <提交号>` 从这个提交之后算起（不含它），提交必须在发布分支的主线上。
-- `days` 为空：上次定版以来没有可定版的改动，也没有要交给定版的「上正式」，告诉用户，停下。`promote_only` 为 true：这次只为「上正式」定版（今天一天），D3 至少要选一条，不选就停下。
+- `days` 为空：上次定版以来没有可定版的改动，也没有要交给定版的「上正式」，告诉用户，停下。`promote_only` 为 true：这次只为「上正式」定版（今天一天），D3 至少要选一条，不选就停下；这一天没有代码改动，`notes` 可以给空字符串，脚本只写接进来的升级注意。
 - 先问构建：`active_plans` 不为空时列给用户（这些 plan 正在构建：`in-progress`、`in-review`）；为空也问一句「现在有没有别的会话或工作树在构建」，因为脚本看不到别的工作树里还没写 plan 的会话。没确认没有构建就不往下走。
-- `staging_pending`：测试环境记录队列里的条数，定版时随定版提交写进 `STAGING-LOG.md`，告诉用户一声。`promote_candidates`：还开着的「上正式」，D3 请用户选。
+- `staging_pending`：测试环境记录队列里的条数，定版时随定版提交写进 `STAGING-LOG.md`，告诉用户一声。`staging_queue` 是这些记录的快照：只有它们会写进这次定版，之后才进队列的留到下一次。`promote_candidates`：还开着的「上正式」，D3 请用户选。
 - `remote_checked` 为 false（没有远端，或连不上、没能核对远端的标签）：确认单里写明「远端标签没核对」。
 - `warnings` 不为空时告诉用户（比如连不上远端，没能核对远端的标签：这时确认单要写明「远端标签没核对」）。
 
@@ -197,8 +198,8 @@ uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" release-apply --plan - <
 PLAN
 ```
 
-- 脚本会先重新算一遍计划，和你交的逐项比对（日期、标签名、指向的提交），并重新核对本地和远端的标签（只差 `v` 前缀的也算同名）。不要改计划里的 `days`、`token`、`since`、`promote_only`，只加 `notes`、`promote`、`readme`。
-- 脚本先把要写的内容（每个文件的完整新内容、生成好的「完成」记录、要写进去的队列记录）存进进度文件，再写 `CHANGELOG.md`、`STAGING-LOG.md`（和 `README.md`），只提交这几个文件；最新的标签打好、确认队列记录进了定版提交后才清队列。说明里「升级注意」不是第一个小节、条目没写成 `- [范围] 要做的事`、有二级标题（包括下一行是 `===` 或 `---` 的写法）、哪一行像有密钥，或者「上正式」编号不是还开着的、已经手写在说明里、范围是空的时，脚本拒绝，什么都不写。还有没做完的定版时，换了「上正式」的选择或 README 再交计划也会被拒绝，只能 `--resume`。
+- 脚本会先重新算一遍计划，和你交的逐项比对（日期、标签名、指向的提交），并重新核对本地和远端的标签（只差 `v` 前缀的也算同名）。不要改计划里的 `days`、`token`、`since`、`promote_only`、`staging_queue`，只加 `notes`、`promote`、`readme`。
+- 脚本先把要写的内容（每个文件的完整新内容、生成好的「完成」记录、要写进去的队列记录）存进进度文件，再写 `CHANGELOG.md`、`STAGING-LOG.md`（和 `README.md`），只提交这几个文件；最新的标签打好、确认队列记录进了定版提交后才清队列。说明里「升级注意」不是第一个小节、条目没写成 `- [范围] 要做的事`、有二级标题（包括下一行是 `===` 或 `---` 的写法）、哪一行像有密钥，或者「上正式」编号不是还开着的、已经手写在说明里、范围不合上面的写法时，脚本拒绝，什么都不写；CHANGELOG 里已经有这几天的同名版本段、已发布版本的升级注意被改过、确认过的队列记录变了或不见了，也会拒绝。还有没做完的定版时，换了「上正式」的选择或 README 再交计划也会被拒绝，只能 `--resume`。
 - 成功：输出 `tags`（标签 → 提交）、`changelog_commit`、提交了的文件 `files`、交给这次定版的 `promoted`、写进 `STAGING-LOG.md` 的 `staging_recorded`、清掉的队列 `staging_cleared`（`staging_kept` 不为空时：这些队列文件和写进去的内容不一致，没清，请用户核对）、远端名 `remote`、推送命令 `push`（用完整的分支和标签引用，`--atomic` 一次推完；没有远端时为空）和 `warnings`（比如这次没能核对远端的标签）。
 - 错误说计划之后发布分支、标签或计划内容变了：从 D2 重新来，不要拿旧计划去定。
 - 中途失败（比如提交钩子拒绝、磁盘错误）：已打的标签保留，写过的文件已恢复原样（恢复不了时错误里会写明，要人工处理），队列没动，确认过的内容和进度存在 `.git/bmadx/release-state.json`。告诉用户原因；问题解决后，在同一个分支上运行：
@@ -215,8 +216,8 @@ uv run "{skill-root}/../bmadx-kanban/scripts/kanban.py" release-apply --resume
 
 ## 汇报
 
-用简体中文，简短列出：版本号、提交 SHA、tag、CHANGELOG.md 新增的段落标题、改了哪些版本号文件和 lock 文件、是否改了 README、交给这一版的「上正式」和留到下一版的、写进 `STAGING-LOG.md` 的记录条数、跳过的待验收工单、看板是否已刷新。日期定版时列出每个标签和它指向的提交，推送命令用 `release-apply` 输出的 `push`。最后给出推送命令，说明需要用户授权才推送：
+用简体中文，简短列出：版本号、提交 SHA、tag、CHANGELOG.md 新增的段落标题、改了哪些版本号文件和 lock 文件、是否改了 README、交给这一版的「上正式」和留到下一版的、写进 `STAGING-LOG.md` 的记录条数、跳过的待验收工单、看板是否已刷新。日期定版时列出每个标签和它指向的提交，推送命令用 `release-apply` 输出的 `push`。最后给出推送命令（脚本输出的 `push`，用 `--atomic` 一次推完分支和全部标签），说明需要用户授权才推送：
 
 ```bash
-git push && git push origin <tag>
+git push --atomic <远端> refs/heads/<分支>:refs/heads/<分支> refs/tags/<tag>:refs/tags/<tag>
 ```
