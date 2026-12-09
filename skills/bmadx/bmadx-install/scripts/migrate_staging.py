@@ -2,18 +2,15 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""migrate_staging — bmadx 0.3.x 升到 0.4.0 时，把线上记录 OPS.md 拆开：
-测试环境的行改成 S- 编号进 STAGING-LOG.md，正式环境的行导出到 <git 公共目录>/bmadx/prod-export.md，
-交给运营者在正式部署目录里导入（导出格式见 bmadx 与 bmadops 的接口约定 v2 第 4 节）。
+"""migrate_staging — bmadx 0.3.x 升到 0.4.x 时，把线上记录 OPS.md 改成测试环境记录 STAGING-LOG.md：
+所有旧行（不管环境列写的是什么）改成 S- 编号的新格式，原来的环境写进内容末尾；待提交队列里的旧记录同样转换。
 
-  check                         只读：前置检查和预览（每条记录去哪、没标环境的、同号不同内容的）
+  check                         只读：前置检查和预览（每条记录怎么转、平铺旧队列里要认领的、同号不同内容的）
   snapshot                      保存恢复点到 <git 公共目录>/bmadx/migrate-<批次>/（开始时的 HEAD、状态、队列、
                                 被 git 忽略的 _bmad/custom 文件、旧版 bmadx 的版本）
-  apply --snapshot <目录> [--assign 编号=prod|staging ...] [--project-name <名字>]
-                                持锁做迁移：git mv OPS.md STAGING-LOG.md 并改写、写导出文件、转换队列。不提交
-  restore --snapshot <目录>      迁移失败时（运维侧写入之前）按恢复点还原；已经提交了的要先 git revert
-  finish --batch <批次> --hash <导出文件哈希>
-                                运维侧回执核对一致后，删掉导出文件；之后由运营者提交安装改动
+  apply --snapshot <目录> [--assign 编号=staging|other ...]
+                                持锁做迁移：git mv OPS.md STAGING-LOG.md 并改写、转换队列。不提交
+  restore --snapshot <目录>      迁移或安装失败时按恢复点还原；已经提交了的要先 git revert
 
 本脚本随 bmadx-install 一起装（版本对应），单独运行，不导入看板的脚本；旧格式 OPS.md 的解析照抄 0.3.3 的 ops.py。
 退出码：0 成功；1 参数或检查不通过（没改任何东西）；2 中途失败（按输出的说明处理）。
@@ -36,13 +33,10 @@ from pathlib import Path
 
 OPS_FILE = "OPS.md"
 LOG_FILE = "STAGING-LOG.md"
-EXPORT = "prod-export.md"
 TIMEOUT = 60
 # 安装和迁移会碰到的已跟踪路径：开始前不能有未提交的改动
 TOUCHED = ("OPS.md", "STAGING-LOG.md", "AGENTS.md", "CLAUDE.md", "skills-lock.json", ".claude/skills", ".agents/skills",
            "_bmad")
-PROD_ENVS = {"prod", "production", "正式", "线上", "生产"}
-STAGING_ENVS = {"staging", "stage", "test", "testing", "测试", "预发", "预发布"}
 
 # ---------- 旧格式（0.3.x 的 ops.py） ----------
 OLD_FIELDS = ("time", "id", "type", "env", "object", "content", "reason", "approved", "rollback", "result", "due", "ref",
@@ -51,17 +45,14 @@ OLD_ID_RE = re.compile(r"^O-\d{6}-[0-9a-f]{3}$")
 OLD_TYPES = ("上线", "回退", "设置", "服务器", "观察", "待办", "暂缓", "完成", "放弃")
 CLOSE_TYPES = ("完成", "放弃")
 
-# ---------- 新格式（envlog.py，接口约定 v2） ----------
+# ---------- 新格式（envlog.py） ----------
 FIELDS = ("id", "time", "type", "object", "content", "reason", "due", "source", "result", "ref")
 COLUMNS = ("编号", "时间", "类型", "对象", "内容", "原因", "期限", "来源", "结果", "关联")
 HEADER = ("# 测试环境记录\n\n"
-          "由 bmadx 的 `envlog.py` 追加，一行一条，不改旧行：测试服务器上的部署、回退、设置改动、服务器操作，"
-          "看到的情况和效果，正式环境也要照做的改动（上正式），以及测试环境的待办和暂缓。"
-          "测试机的固定信息见 `docs/deploy.md`。不写密钥、密码、令牌的真实值；正式环境的记录不在这里。\n\n"
+          "由 bmadx 的 `envlog.py` 追加，一行一条，不改旧行：开发测试中的部署、回退、设置改动、服务器操作，"
+          "看到的情况和效果，部署这个版本时也要照做的、代码以外的改动（上正式），以及待办和暂缓。"
+          "测试机的固定信息见 `docs/deploy.md`。不写密钥、密码、令牌的真实值。\n\n"
           "| " + " | ".join(COLUMNS) + " |\n|" + "---|" * len(COLUMNS) + "\n")
-EXPORT_COLUMNS = ("原编号", "时间", "类型", "服务", "内容", "原因", "批准", "回退", "期限", "来源", "结果", "关联")
-EXPORT_FIELDS = ("id", "time", "type", "object", "content", "reason", "approved", "rollback", "due", "source", "result",
-                 "ref")
 STAGING_TYPE = {"上线": "部署"}  # 测试环境里旧的「上线」就是部署
 # 和 envlog.py 的 SECRET_RES 一样（本脚本单独运行，不导入它）：旧记录里像密钥的值不搬进新文件
 SECRET_RES = [
@@ -165,14 +156,6 @@ def find_secret(rec: dict) -> str:
     return ""
 
 
-def default_project_name(root: Path) -> str:
-    """主检出目录里这个项目的目录名：在 git 链接工作树里运行时，工作树目录名不是项目名。"""
-    prefix = git(root, "rev-parse", "--show-prefix").stdout.strip().strip("/")
-    common = common_dir(root)
-    main = common.parent if common.name == ".git" else root
-    return (main / prefix).name if prefix else main.name
-
-
 @contextlib.contextmanager
 def locked(directory: Path):
     """和 ops.py、envlog.py、定版共用的仓库锁。持锁期间不能调用旧版 ops.py flush（它会等同一把锁）。"""
@@ -200,7 +183,7 @@ def escape(v: object) -> str:
 
 
 def old_split_row(line: str) -> list[str]:
-    """按 0.3.x 的规则切开 OPS.md 的一行：只认 \\| 转义，反斜杠本身不转义（接口约定 4.1 节：按旧规则读）。"""
+    """按 0.3.x 的规则切开 OPS.md 的一行：只认 \\| 转义，反斜杠本身不转义（按旧规则读）。"""
     cells, cur, i = [], "", 0
     s = line.strip().removeprefix("|")
     if s.endswith("|") and not s.endswith("\\|"):
@@ -251,7 +234,7 @@ def read_queue_files(files: list[Path], legacy: bool) -> tuple[list[dict], list[
         if not OLD_ID_RE.match(str(raw.get("id", ""))) or raw.get("type") not in OLD_TYPES:
             continue  # 已经是新格式（S-）的不归迁移管
         rec = {k: normalize(raw.get(k, "")) for k in OLD_FIELDS}
-        rec["where"] = f"queue:{f.name}"  # 接口约定第 4 节：queue:<文件名>
+        rec["where"] = f"queue:{f.name}"
         rec["file"] = str(f)
         rec["legacy_flat"] = legacy
         rec["seq"] = raw.get("seq", 0)
@@ -283,7 +266,7 @@ def gather(root: Path) -> dict:
             branch, more = parse_old(r.stdout)
             bad += [b for b in more if b not in bad]
     rows, clashes = {}, []
-    for r in work + branch:  # 只在发布分支上的行也写成 OPS.md:<行号>（接口约定第 4 节）
+    for r in work + branch:  # 只在发布分支上的行也写成 OPS.md:<行号>
         cur = rows.get(r["id"])
         if cur is None:
             rows[r["id"]] = r
@@ -311,30 +294,21 @@ def gather(root: Path) -> dict:
 
 
 def classify(g: dict, assign: dict[str, str]) -> dict:
-    """每条记录的去向：prod（导出）、staging（转 S-）、other（平铺旧队列里属于别的项目的，原样留着）
-    或 unknown（问运营者）。完成、放弃跟着它关闭的那条走。"""
+    """每条记录的去向：staging（转 S-）、other（平铺旧队列里属于别的项目的，原样留着）或 unknown（问运营者）。
+    本项目的 OPS.md 和队列整份都是开发侧自己的记录，全部转换；只有平铺的旧队列不知道属于哪个项目，要运营者认领。
+    完成、放弃跟着它关闭的那条走。"""
     allrecs = {r["id"]: r for r in g["rows"]} | {r["id"]: r for r in g["queued"] if not r.get("dup")}
     dest: dict[str, str] = {}
     for rid, r in allrecs.items():
-        env = r["env"].lower()
-        if rid in assign and (assign[rid] != "other" or r.get("legacy_flat")):  # other 只用于平铺的旧队列
+        if rid in assign and r.get("legacy_flat"):
             dest[rid] = assign[rid]
-        elif r.get("legacy_flat"):
-            continue  # 平铺的旧队列不知道属于哪个项目：由运营者用 --assign 认领
-        elif env in PROD_ENVS:
-            dest[rid] = "prod"
-        elif env in STAGING_ENVS or env.startswith(("test-", "staging-")):
+        elif not r.get("legacy_flat"):
             dest[rid] = "staging"
     for rid, r in allrecs.items():
-        if r["type"] not in CLOSE_TYPES or r["ref"] not in dest or rid in assign or r.get("legacy_flat"):
+        if rid in dest or r["type"] not in CLOSE_TYPES or dest.get(r["ref"]) != "staging":
             continue
-        if dest[r["ref"]] == "other":
-            continue
-        if rid not in dest:
-            dest[rid] = dest[r["ref"]]
-        elif dest[rid] != dest[r["ref"]]:
-            del dest[rid]  # 自己标的环境和它关闭的那条不一样：问运营者
-    out = {"prod": [], "staging": [], "other": [], "unknown": []}
+        dest[rid] = "staging"  # 平铺旧队列里关闭本项目记录的完成、放弃
+    out = {"staging": [], "other": [], "unknown": []}
     for rid, r in sorted(allrecs.items(), key=lambda kv: (kv[1]["time"], kv[1].get("seq", 0), kv[0])):
         out[dest.get(rid, "unknown")].append(r)
     return out
@@ -358,8 +332,6 @@ def precheck(root: Path) -> list[str]:
         problems.append("有一次没做完的定版（release-state.json）：先用定版技能接着做完")
     if (root / LOG_FILE).exists() or git(root, "ls-files", "--error-unmatch", "--", LOG_FILE).returncode == 0:
         problems.append(f"{LOG_FILE} 已经存在：这个项目可能已经迁移过")
-    if (bmadx_dir(root) / EXPORT).exists():
-        problems.append(f"上一次的导出文件 {bmadx_dir(root) / EXPORT} 还在：确认运维侧已经处理完或作废后再删掉它")
     return problems
 
 
@@ -371,12 +343,12 @@ def preview(root: Path, assign: dict[str, str] | None = None) -> dict:
                for k in ("id", "time", "type", "env", "object", "content", "where")}
         return out | ({"legacy_flat": True} if r.get("legacy_flat") else {})
 
-    secrets = [f"{r['id']}（{r['where']}）的「{k}」" for r in c["prod"] + c["staging"] + c["unknown"]
+    secrets = [f"{r['id']}（{r['where']}）的「{k}」" for r in c["staging"] + c["unknown"]
                if (k := find_secret(r))]
     return {"ops_file": (root / OPS_FILE).is_file(), "queued": len([r for r in g["queued"] if not r.get("dup")]),
             "secrets": secrets,
             "queued_already_committed": [r["id"] for r in g["queued"] if r.get("dup")],
-            "prod": [brief(r) for r in c["prod"]], "staging": [brief(r) for r in c["staging"]],
+            "staging": [brief(r) for r in c["staging"]],
             "unknown": [brief(r) for r in c["unknown"]], "other_project": [brief(r) for r in c["other"]],
             "unreadable": g["bad"], "clashes": g["clashes"],
             "_g": g, "_c": c}
@@ -390,9 +362,9 @@ def parse_assign(items: list[str] | None) -> dict[str, str]:
     out = {}
     for it in items or []:
         rid, _, where = it.partition("=")
-        if not OLD_ID_RE.match(rid.strip()) or where.strip() not in ("prod", "staging", "other"):
-            raise MigrateError(f"--assign {it!r} 的格式要写成 O-YYMMDD-xxx=prod、=staging 或 =other"
-                               "（other 只用于平铺旧队列里属于别的项目的记录）")
+        if not OLD_ID_RE.match(rid.strip()) or where.strip() not in ("staging", "other"):
+            raise MigrateError(f"--assign {it!r} 的格式要写成 O-YYMMDD-xxx=staging 或 =other"
+                               "（只用于平铺旧队列：本项目的写 staging，别的项目的写 other）")
         out[rid.strip()] = where.strip()
     return out
 
@@ -407,13 +379,11 @@ def cmd_check(args) -> dict:
     root = root_of(args)
     p = preview(root, parse_assign(args.assign))
     problems = precheck(root)
-    waiting = (bmadx_dir(root) / EXPORT).is_file()
     return {"ok": not problems and not p["unknown"] and not p["clashes"] and not p["unreadable"] and not p["secrets"],
-            "problems": problems, "waiting_receipt": waiting, "project_name": default_project_name(root), **public(p),
-            "next": ("在等运维侧回执：拿到回执后运行 finish；失败要回退时运行 restore" if waiting else
-                     "problems、unknown、clashes、unreadable、secrets 都为空才能迁移；unknown 由运营者定去向，"
-                     "用 --assign 编号=prod|staging（平铺的旧队列 legacy_flat 不知道属于哪个项目，要运营者认领；"
-                     "属于别的项目的写 =other，原样留给那个项目迁移）；"
+            "problems": problems, **public(p),
+            "next": ("problems、unknown、clashes、unreadable、secrets 都为空才能迁移；unknown 是平铺旧队列里"
+                     "不知道属于哪个项目的记录，由运营者认领：本项目的用 --assign 编号=staging，"
+                     "别的项目的写 =other，原样留给那个项目迁移；"
                      "secrets 里的值先由运营者在 OPS.md 或队列里改成「已轮换」这类说法")}
 
 
@@ -484,15 +454,14 @@ def load_snapshot(root: Path, path: str) -> tuple[Path, dict]:
 def to_staging(r: dict, idmap: dict[str, str]) -> dict:
     rec = {f: "" for f in FIELDS}
     rec.update({"id": idmap[r["id"]], "time": r["time"], "type": STAGING_TYPE.get(r["type"], r["type"]),
-                "object": r["object"] or (r["env"] if r["type"] not in CLOSE_TYPES + ("待办", "暂缓") else ""),
-                "content": r["content"], "reason": r["reason"], "due": r["due"], "source": r["source"],
+                "object": r["object"], "content": r["content"], "reason": r["reason"], "due": r["due"], "source": r["source"],
                 "result": r["result"]})
-    extra = "；".join(f"{k}：{r[f]}" for k, f in (("批准", "approved"), ("回退", "rollback")) if r.get(f))
+    extra = "；".join(f"{k}：{r[f]}" for k, f in (("原环境", "env"), ("批准", "approved"), ("回退", "rollback"))
+                     if r.get(f))
     if extra:
         rec["content"] = normalize(f"{rec['content']}（{extra}）")
     if r["type"] in CLOSE_TYPES or r["ref"]:
-        # 指向已导出的正式记录的，标上「正式:」，免得被当成本文件里的编号；原编号写进内容末尾
-        rec["ref"] = idmap.get(r["ref"], f"正式:{r['ref']}" if OLD_ID_RE.match(r["ref"]) else r["ref"])
+        rec["ref"] = idmap.get(r["ref"], r["ref"])  # 原编号写进内容末尾
         rec["content"] = normalize(f"{rec['content']}（原编号 {r['id']}）")
     else:
         rec["ref"] = r["id"]  # 原编号写进「关联」
@@ -501,21 +470,6 @@ def to_staging(r: dict, idmap: dict[str, str]) -> dict:
 
 def to_row(rec: dict, fields: tuple[str, ...]) -> str:
     return "| " + " | ".join(escape(rec.get(f, "")) for f in fields) + " |"
-
-
-def row_hash(r: dict) -> str:
-    return hashlib.sha256("\t".join(normalize(r.get(f, "")) for f in EXPORT_FIELDS).encode("utf-8")).hexdigest()[:12]
-
-
-def export_text(name: str, batch: str, head: str, rows: list[dict]) -> str:
-    now = dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M")
-    out = [(f"# 正式记录导出\n\n- 项目: {name}\n- 批次: {batch}\n- 导出时间: {now}\n- 源提交: {head[:7]}\n"
-            f"- 条数: {len(rows)}\n\n"),
-           "| " + " | ".join((*EXPORT_COLUMNS, "来源位置", "哈希")) + " |\n",
-           "|" + "---|" * (len(EXPORT_COLUMNS) + 2) + "\n"]
-    for r in rows:
-        out.append(to_row(r, EXPORT_FIELDS)[:-1] + f"| {escape(r['where'])} | {row_hash(r)} |\n")
-    return "".join(out)
 
 
 def atomic_write(p: Path, data: bytes, tmp: Path | None = None) -> None:
@@ -559,10 +513,6 @@ def cmd_apply(args) -> dict:
         taken = [rec["id"] for _, rec in queue_rows if (q / f"{rec['id']}.json").exists()]
         if taken:
             raise MigrateError("新队列里已经有同号的记录：" + "、".join(taken) + "，请人工核对")
-        if args.project_name is None and git(root, "rev-parse", "--absolute-git-dir").stdout.strip() != str(
-                common_dir(root)) and c["prod"]:
-            raise MigrateError(f"在 git 链接工作树里运行：用 --project-name 写明运营者登记的项目名"
-                               f"（主检出里的目录名是 {default_project_name(root)}）")
         tmp = tmp_dir(root)
         tmp.mkdir(parents=True, exist_ok=True)
         try:
@@ -572,34 +522,22 @@ def cmd_apply(args) -> dict:
                 (root / OPS_FILE).rename(root / LOG_FILE)
             text = HEADER + "".join(to_row(r, FIELDS) + "\n" for r in file_rows)
             atomic_write(root / LOG_FILE, text.encode("utf-8"), tmp)
-            export = bmadx_dir(root) / EXPORT
-            info = {}
-            if c["prod"]:
-                data = export_text(args.project_name or default_project_name(root), meta["batch"], meta["head"],
-                                   c["prod"])
-                atomic_write(export, data.encode("utf-8"), tmp)
-                info = {"export": str(export), "export_hash": hashlib.sha256(data.encode("utf-8")).hexdigest()[:12],
-                        "export_count": len(c["prod"])}
             q.mkdir(parents=True, exist_ok=True)
             for old, rec in queue_rows:
                 atomic_write(q / f"{rec['id']}.json",
                              json.dumps(rec | {"seq": old.get("seq", 0)}, ensure_ascii=False).encode("utf-8"), tmp)
             others = {r["id"] for r in c["other"]}
-            for r in p["_g"]["queued"]:  # 旧格式的队列文件：已转成新格式、已导出或已提交过的删掉，别的项目的留着
+            for r in p["_g"]["queued"]:  # 旧格式的队列文件：已转成新格式或已提交过的删掉，别的项目的留着
                 if r["id"] not in others:
                     Path(r["file"]).unlink(missing_ok=True)
             base = bmadx_dir(root) / "ops-pending"
             made = {(q / f"{rec['id']}.json").relative_to(base).as_posix():
                     hashlib.sha256((q / f"{rec['id']}.json").read_bytes()).hexdigest() for _, rec in queue_rows}
-            (snap / "applied.json").write_text(json.dumps({"batch": meta["batch"], "queue_made": made,
-                                                          "export_hash": info.get("export_hash")}), encoding="utf-8")
+            (snap / "applied.json").write_text(json.dumps({"batch": meta["batch"], "queue_made": made}), encoding="utf-8")
         except (OSError, MigrateError) as e:
             raise MigrateError(f"迁移中途失败（{e}）：用 restore --snapshot {snap} 恢复", 2) from e
     return {"ok": True, "batch": meta["batch"], "staging_rows": len(file_rows), "staging_queued": len(queue_rows),
-            "prod_rows": len(c["prod"]), **info, "snapshot": str(snap),
-            "next": ("把导出文件的路径和哈希交给运营者，在正式部署目录运行 bmadops-setup 导入；拿到回执后运行 finish。"
-                     "等回执期间迁移改动没提交：不要跑 bmad-build、envlog flush、定版，也不要 git stash 或 checkout"
-                     if c["prod"] else "没有正式环境的记录，不用导出；安装改动可以直接由运营者提交")}
+            "snapshot": str(snap), "next": "接着做安装的其余步骤；全部做完后由运营者提交安装改动"}
 
 
 def cmd_restore(args) -> dict:
@@ -655,41 +593,13 @@ def cmd_restore(args) -> dict:
             dst = root / rel
             dst.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(snap / "ignored" / rel, dst)
-        export, export_kept = bmadx_dir(root) / EXPORT, ""
-        if export.is_file():  # 只删这次迁移写的导出：同一个仓库里别的项目的导出不动
-            if applied.get("export_hash") and hashlib.sha256(export.read_bytes()).hexdigest()[:12] == \
-                    applied["export_hash"]:
-                export.unlink()
-            else:
-                export_kept = str(export)
         now = git(root, "status", "--porcelain", "--untracked-files=all").stdout
     return {"ok": True, "status_same": now == meta["status"], "bmadx_version": meta.get("bmadx_version", ""),
             "after_snapshot": [str(snap / "after-snapshot" / r) for r in later],
-            "ignored_moved": [str(snap / "ignored-added" / r) for r in added], "export_kept": export_kept,
+            "ignored_moved": [str(snap / "ignored-added" / r) for r in added],
             "next": "按 bmadx_version 卸回旧版技能；status_same 为 false 时，对比恢复点里 meta.json 的 status 人工核对；"
                     "after_snapshot 里是恢复点之后才进队列的记录，已移出队列，请人工决定怎么补记；"
-                    "ignored_moved 是迁移之后才有的定制文件，已移进恢复点；export_kept 不为空表示导出文件不是这次迁移写的，没删"}
-
-
-def cmd_finish(args) -> dict:
-    root = root_of(args)
-    with locked(bmadx_dir(root)):
-        return finish(root, args)
-
-
-def finish(root: Path, args) -> dict:
-    export = bmadx_dir(root) / EXPORT
-    if not export.is_file():
-        raise MigrateError(f"找不到导出文件 {export}")
-    data = export.read_bytes()
-    m = re.search(r"^- 批次: (\S+)$", data.decode("utf-8", errors="replace"), re.MULTILINE)
-    actual = hashlib.sha256(data).hexdigest()[:12]
-    if not m or m.group(1) != args.batch or actual != args.hash.strip().lower():
-        raise MigrateError(f"回执和本地导出文件对不上（本地批次 {m.group(1) if m else '读不到'}，哈希 {actual}）："
-                           "导出文件留着，请和运营者核对")
-    export.unlink()
-    return {"ok": True, "deleted": str(export),
-            "next": "由运营者提交安装改动（STAGING-LOG.md、AGENTS.md、技能等）；恢复点目录不再需要时可以删掉"}
+                    "ignored_moved 是迁移之后才有的定制文件，已移进恢复点"}
 
 
 def main() -> None:
@@ -702,17 +612,12 @@ def main() -> None:
     a = sub.add_parser("apply")
     a.add_argument("--snapshot", required=True)
     a.add_argument("--assign", action="append",
-                   help="没标环境的记录的去向：O-YYMMDD-xxx=prod、=staging 或 =other（平铺旧队列里别的项目的），可多次")
-    a.add_argument("--project-name", help="导出文件里的项目名，默认用项目目录名")
+                   help="平铺旧队列里记录的归属：O-YYMMDD-xxx=staging（本项目）或 =other（别的项目），可多次")
     r = sub.add_parser("restore")
     r.add_argument("--snapshot", required=True)
-    f = sub.add_parser("finish")
-    f.add_argument("--batch", required=True)
-    f.add_argument("--hash", required=True)
     args = ap.parse_args()
     try:
-        out = {"check": cmd_check, "snapshot": cmd_snapshot, "apply": cmd_apply, "restore": cmd_restore,
-               "finish": cmd_finish}[args.cmd](args)
+        out = {"check": cmd_check, "snapshot": cmd_snapshot, "apply": cmd_apply, "restore": cmd_restore}[args.cmd](args)
     except MigrateError as e:
         print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False))
         sys.exit(e.code)

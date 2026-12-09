@@ -64,7 +64,7 @@ UPGRADE_ITEM_RE = re.compile(r"^- \[([^\]\n]+)\] \S")
 SETEXT_RE = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")  # setext 标题的下划线（上一行有字时）
 LINK_RE = re.compile(r"\[([^\]]*)\]\((?:[^()\n]|\([^()\n]*\))*\)")  # 地址里可以有一层括号
 DATE_SUFFIX_RE = re.compile(r"(?:（\d{4}-\d{2}-\d{2}）|\s+-\s+\d{4}-\d{2}-\d{2})\s*$")
-# 升级注意的范围（接口约定第 1.4 节）：全部、四种共享资源，或顿号分隔、不重复的 compose 服务名
+# 升级注意的范围：全部、四种共享资源，或顿号分隔、不重复的 compose 服务名
 SERVICE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 SHARED_RE = re.compile(r"共享:(?:数据库|设置|网关|数据卷 [^\[\]\s]+)")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -145,8 +145,6 @@ def preflight(root: Path, scheme: str, want_branch: str = "") -> tuple[str, str]
         raise ReleaseError("git 正在被别的操作占用（index.lock）：稍后再定版", 2)
     if g(root, "status", "--porcelain").strip():
         raise ReleaseError("工作区有未提交的改动：先提交或处理，再定版", 2)
-    if envlog.export_waiting(root):
-        raise ReleaseError("迁移在等运维侧回执（prod-export.md 还在）：先跑完迁移的 finish 或 restore，再定版", 2)
     return name, ref
 
 
@@ -188,7 +186,7 @@ def remote_tags(root: Path, url: str) -> tuple[dict, str]:
 
 
 def tag_clashes(names: list[str], existing: list[str]) -> list[str]:
-    """要打的标签归一化后（补 v）和已有标签相同的（接口约定 v2 第 1.2 节）：如已有 1.2.0 时不能打 v1.2.0。"""
+    """要打的标签归一化后（补 v）和已有标签相同的：如已有 1.2.0 时不能打 v1.2.0。"""
     norm: dict[str, list[str]] = {}
     for t in existing:
         norm.setdefault(normalize_tag(t), []).append(t)
@@ -212,8 +210,6 @@ def tag_check(root: Path, tag: str) -> dict:
     运营者确认后原样交给 semver-apply（之后才进队列的留到下一次）。"""
     _, url = remote_info(root)
     warnings = check_tags_free(root, [tag], url)
-    if envlog.export_waiting(root):
-        raise ReleaseError("迁移在等运维侧回执（prod-export.md 还在）：先跑完迁移的 finish 或 restore，再定版", 2)
     return {"ok": True, "tag": tag, "remote_checked": bool(url) and not warnings, "warnings": warnings,
             "staging_queue": queue_snapshot(root)}
 
@@ -475,7 +471,7 @@ def changelog_versions(text: str) -> dict[str, list[str]]:
             if cur and not (date_key(cur) or semver_key(cur)):
                 cur = None  # 不是版本的二级标题
             if cur in out:
-                raise ReleaseError(f"{CHANGELOG} 里 {cur} 的版本段落出现了不止一次（接口约定第 1.2 节）：先合并成一段", 2)
+                raise ReleaseError(f"{CHANGELOG} 里 {cur} 的版本段落出现了不止一次：先合并成一段", 2)
             if cur:
                 out[cur] = []
             h3 = ""
@@ -487,7 +483,7 @@ def changelog_versions(text: str) -> dict[str, list[str]]:
 
 
 def check_history(old: bytes | None, new: bytes, new_tags: list[str]) -> None:
-    """定版后的 CHANGELOG：版本段不重复；已发布版本的「升级注意」一条不改、顺序不变（接口约定第 1.4 节）。"""
+    """定版后的 CHANGELOG：版本段不重复；已发布版本的「升级注意」一条不改、顺序不变。"""
     after = changelog_versions(new.decode("utf-8-sig", errors="replace"))
     if old is None:
         return
@@ -521,7 +517,7 @@ def check_notes(text: object, tag: str, allow_empty: bool = False) -> str:
     h3 = [(i, m.group(1).strip()) for i, ln in enumerate(lines) if i not in fenced and (m := H3_RE.match(ln))]
     names = [n for _, n in h3]
     if UPGRADE in names[1:] or names.count(UPGRADE) > 1:
-        raise ReleaseError(f"{tag} 的版本说明里「{UPGRADE}」必须是第一个小节，并且只有一个（接口约定第 1.3 节）")
+        raise ReleaseError(f"{tag} 的版本说明里「{UPGRADE}」必须是第一个小节，并且只有一个")
     if BREAKING in names and names.index(BREAKING) > (1 if names[:1] == [UPGRADE] else 0):
         raise ReleaseError(f"{tag} 的版本说明里「{BREAKING}」要紧跟在「{UPGRADE}」后面，或者是第一个小节")
     if names[:1] == [UPGRADE]:
@@ -923,7 +919,7 @@ def commit_message(state: dict) -> str:
 # ---------- semver 定版 ----------
 
 def heading_version(text: str) -> str:
-    """二级标题按接口约定第 1.2 节归一化：去链接、去外层方括号、去日期后缀、补 v。"""
+    """二级标题归一化：去链接、去外层方括号、去日期后缀、补 v。"""
     t = LINK_RE.sub(lambda m: m.group(1), text).strip()
     t = DATE_SUFFIX_RE.sub("", t).strip()
     if t.startswith("[") and "]" in t:
@@ -971,8 +967,6 @@ def semver_apply(root: Path, scheme: str, tag: str, files: list[str], promote: l
     if not isinstance(confirmed, dict):
         raise ReleaseError("缺队列快照：把 tag-check 输出的 staging_queue 原样交给 --queue")
     with envlog.locked(bmadx_dir(root)):
-        if envlog.export_waiting(root):
-            raise ReleaseError("迁移在等运维侧回执（prod-export.md 还在）：先跑完迁移的 finish 或 restore，再定版", 2)
         if pending_state(root):
             raise ReleaseError("还有一次没做完的定版：先运行 release-apply --resume 接着做完", 2)
         rb = release_branch(root)

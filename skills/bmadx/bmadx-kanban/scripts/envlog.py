@@ -2,14 +2,12 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""envlog — 项目的测试环境记录 STAGING-LOG.md：在测试服务器上部署、回退、改设置、做服务器操作，看到的情况和效果，
-测下来正式环境也要照做的改动（上正式），以及测试环境的待办和暂缓。
+"""envlog — 项目的测试环境记录 STAGING-LOG.md：开发测试中的部署、回退、改设置、服务器操作，看到的情况和效果，
+部署这个版本时也要照做的、代码以外的改动（上正式），以及待办和暂缓。
 
   add    --type <类型> ... 先把一条记录放进待提交队列（<git 公共目录>/bmadx/ops-pending/），不改工作区
   flush  [--message <提交说明>]   把队列里的记录按时间追加进 STAGING-LOG.md，只提交这一个文件，不推送
   list   [--open]                  读出 STAGING-LOG.md 和队列里的全部记录（JSON）
-
-正式环境（上线、正式机的回退和设置）不归 bmadx：记录、操作都交给运营者另行安排，本脚本拒收。
 
 为什么先进队列：记录要马上留下（不在发布分支、工作区有改动、正在构建时也一样），但往发布分支提交要挑安全的时候：
 在发布分支上、工作区干净、git 没被占用。flush 失败时 STAGING-LOG.md 恢复原样，记录留在队列里，不会丢；
@@ -17,7 +15,7 @@
 
 STAGING-LOG.md 放在项目根目录（_bmad/ 所在的目录），是一张 Markdown 表，一条记录一行，只追加。
 编号 S-<YYMMDD>-<3 位十六进制>：同一台机器在锁内去重；两台机器各自编号撞上时，flush 发现同号不同内容会报错，
-不会悄悄覆盖。字段的规范化和转义按 bmadx 与 bmadops 的接口约定 v2 第 4.1 节。
+不会悄悄覆盖。
 本脚本会被单独复制到 _bmad/bmadx/scripts/ 运行，所以不导入同目录的其他模块。
 退出码：0 成功；1 参数或校验错误（不改任何东西）；2 现在不能提交或中途失败（记录留在队列里）。
 """
@@ -51,7 +49,7 @@ REQUIRED = {
     "服务器": ("object", "content", "reason", "result"),
     "观察": ("content", "reason"),  # 只记看到的情况，不是改动
     "结果": ("content", "ref"),  # 改动之后的效果，「关联」写是哪次改动
-    "上正式": ("object", "content", "reason"),  # 正式环境也要照做的、代码以外的改动；定版时写进升级注意
+    "上正式": ("object", "content", "reason"),  # 部署这个版本时也要照做的、代码以外的改动；定版时写进升级注意
     "待办": ("content", "reason", "due"),
     "暂缓": ("content", "reason", "due"),
     "完成": ("ref", "result"),
@@ -61,11 +59,6 @@ REQUIRED = {
 ALIASES = {"deploy": "部署", "rollback": "回退", "setting": "设置", "server": "服务器", "observe": "观察",
            "outcome": "结果", "promote": "上正式", "todo": "待办", "defer": "暂缓", "done": "完成", "drop": "放弃",
            "correct": "更正"}
-PROD_TYPES = ("上线",)  # 正式环境的类型：拒收
-# 对象写成正式机的也拒收：本目录只操作测试服务器。按「/」「:」、空白和逗号切开，有一段是 prod、prod-1、
-# production、正式、生产、线上（可带「机」「环境」）就算正式机；prod_catalog、线上测试、生产力显示这类不算
-PROD_OBJECT_RE = re.compile(r"(?i)(?:^|[\s/:,，、])(?:prod|production)(?:[-_.]?\d+)?(?=$|[\s/:,，、])"
-                            r"|(?:^|[\s/:,，、])(?:正式|生产|线上)(?:机|环境|服务器)?(?=$|[\s/:,，、])")
 REF_TYPES = ("结果", "更正")  # 「关联」必须指向已有记录的类型（完成、放弃另外要求指向还开着的条目）
 EVENT_TYPES = ("部署", "回退", "设置", "服务器", "观察", "结果")
 OPEN_TYPES = ("待办", "暂缓", "上正式")  # 被「完成」「放弃」关闭之前一直开着
@@ -97,9 +90,9 @@ SECRET_RES = [
                r"(?=[A-Za-z0-9!@#$%^&*_+=./-]*\d)[A-Za-z0-9!@#$%^&*_+=./-]{6,}"),
 ]
 HEADER = ("# 测试环境记录\n\n"
-          "由 bmadx 的 `envlog.py` 追加，一行一条，不改旧行：测试服务器上的部署、回退、设置改动、服务器操作，"
-          "看到的情况和效果，正式环境也要照做的改动（上正式），以及测试环境的待办和暂缓。"
-          "测试机的固定信息见 `docs/deploy.md`。不写密钥、密码、令牌的真实值；正式环境的记录不在这里。\n\n"
+          "由 bmadx 的 `envlog.py` 追加，一行一条，不改旧行：开发测试中的部署、回退、设置改动、服务器操作，"
+          "看到的情况和效果，部署这个版本时也要照做的、代码以外的改动（上正式），以及待办和暂缓。"
+          "测试机的固定信息见 `docs/deploy.md`。不写密钥、密码、令牌的真实值。\n\n"
           "| " + " | ".join(COLUMNS) + " |\n|" + "---|" * len(COLUMNS) + "\n")
 
 
@@ -147,11 +140,6 @@ def project_key(root: Path) -> str:
     return re.sub(r"[^0-9A-Za-z._-]", "_", prefix) if prefix else "_root"
 
 
-def export_waiting(root: Path) -> bool:
-    """bmadx-install 的迁移在等运维侧回执：导出文件还在。这期间不能 flush、定版。"""
-    return (common_dir(root) / "bmadx" / "prod-export.md").is_file()
-
-
 def record_digest(rec: dict) -> str:
     """一条记录各字段内容的哈希：定版计划用它认出确认之后又被改过的队列记录。"""
     return hashlib.sha256(json.dumps({k: normalize(rec.get(k)) for k in FIELDS}, ensure_ascii=False,
@@ -187,7 +175,7 @@ def locked(directory: Path):
         os.close(fd)
 
 
-# ---------- 字段的规范化和转义（接口约定 v2 第 4.1 节，和 bmadops 共用同一份测试样本） ----------
+# ---------- 字段的规范化和转义 ----------
 
 def normalize(v: object) -> str:
     """把所有空白折叠成一个半角空格，去掉首尾空白。"""
@@ -326,8 +314,6 @@ def load_all(root: Path) -> tuple[list[dict], list[dict], list[str]]:
                      "请人工核对后用 envlog.py add 重新记，再删掉这些文件")
     if (root / "OPS.md").is_file() and not p.is_file():
         warns.append("项目里还是旧的 OPS.md、没有 STAGING-LOG.md：重跑 /bmadx-install 迁移")
-    if export_waiting(root):
-        warns.append("迁移在等运维侧回执（prod-export.md 还在）：迁移改动没提交，先别 flush、定版或跑 bmad-build")
     return recs, pending, warns
 
 
@@ -391,9 +377,6 @@ def write_queue_item(q: Path, rec: dict) -> None:
 def cmd_add(args) -> dict:
     root = Path(args.project_root).resolve() if args.project_root else project_root(Path.cwd())
     rtype = ALIASES.get(args.type, args.type)
-    if rtype in PROD_TYPES or args.env or PROD_OBJECT_RE.search(args.object or ""):
-        raise OpsError("正式环境的记录不归 bmadx：本目录的对话只操作测试服务器，正式环境的事交给运营者另行安排"
-                       "（对象写成测试机，如 test-1/api）")
     if rtype not in REQUIRED:
         raise OpsError(f"类型 {args.type!r} 不认识，只能是：{'、'.join(REQUIRED)}")
     now = dt.datetime.now().astimezone()
@@ -504,8 +487,6 @@ def cmd_flush(args) -> dict:
             raise OpsError("git 正在被别的操作占用（index.lock）：记录留在队列里，稍后再 flush", 2)
         if git(root, "status", "--porcelain", check=True).stdout.strip():
             raise OpsError("工作区有未提交的改动（可能有构建正在进行）：记录留在队列里，工作区干净后再 flush", 2)
-        if export_waiting(root):
-            raise OpsError("迁移在等运维侧回执（prod-export.md 还在）：记录留在队列里，先跑完迁移的 finish 或 restore", 2)
         if (common_dir(root) / "bmadx" / "release-state.json").exists():
             raise OpsError("有一次没做完的定版：先用定版技能 release-apply --resume 做完，记录留在队列里", 2)
         p = root / LOG_FILE
@@ -579,7 +560,6 @@ def main() -> None:
                      ("time", "发生时间，默认现在（YYYY-MM-DD HH:MM，本机时区）")):
         a.add_argument(f"--{f}", help=help_)
     a.add_argument("--source", help="由工单转来时写「专项文件夹/编号」；同一张工单已经记过时沿用那一条")
-    a.add_argument("--env", help=argparse.SUPPRESS)  # 0.3.x 的参数：给了就说明是正式环境，拒收
     f = sub.add_parser("flush", help=f"把队列提交进 {LOG_FILE}")
     f.add_argument("--message")
     s = sub.add_parser("list", help="列出全部记录")

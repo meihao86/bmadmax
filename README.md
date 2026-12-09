@@ -40,11 +40,11 @@ npx skills add meihao86/bmadmax/skills/bmadx/bmadx-install --list
 
 - 初始化 git（已是仓库就跳过）
 - 按 bmadx 核对过的固定版本安装 BMad 的 core-tools 与 method（现在是 BMad v7.2.1，按提交号安装）；项目里已经装了别的版本时，先问你要不要升级
-- 从 bmadx 0.3.x 升级时，先把旧的线上记录 `OPS.md` 拆开：测试环境的行进 `STAGING-LOG.md`，正式环境的行导出给正式部署目录导入，核对回执后再提交
+- 从 bmadx 0.3.x 升级时，旧的线上记录 `OPS.md` 整份改成测试环境记录 `STAGING-LOG.md`（编号改成 `S-`），装完由你提交
 - 把 bmadx 模块（模块记录 `bmod-bmadx`、`bmadx-kanban`、`bmadx-release`、`bmadx-standards`）装进项目
 - 按客户端指定实现子代理的模型和 medium 思考程度：Claude Code 用 sonnet，Codex 用 terra，Antigravity 用 hydrogen，其他客户端沿用当前会话的模型；指定的模型不可用时也沿用当前会话的模型
 - 让 `bmad-build` 与 `bmad-retrospective` 完成后自动刷新看板
-- 开发目录只操作测试服务器，不操作正式服务器：测试服务器上的事（部署、回退、设置、服务器操作、待办）记在项目根目录的 `STAGING-LOG.md`，用 bmadx 自带的 `envlog.py` 追加，改服务器上的设置不建工单；正式环境也要照做的改动记成「上正式」，定版时写进 CHANGELOG 的「升级注意」。正式环境的事交给运营者另行安排；推送和定版都要你确认
+- 开发测试中的服务器操作（部署、回退、设置、服务器操作、待办）记在项目根目录的 `STAGING-LOG.md`，用 bmadx 自带的 `envlog.py` 追加，改服务器上的设置不建工单；部署这个版本时也要照做的改动记成「上正式」，定版时写进 CHANGELOG 的「升级注意」；推送和定版都要你确认
 - 写 plan 时对照 bmadx-standards，列出要同步的文档；Sofia 细化工单时查权限、数据写删、钱和额度、对外发送、数据库结构五类需求有没有写清楚
 - 限定测试范围：构建时 plan 里的情况表只放「出错会造成实际损失」、要配测试的情况，其余写进边界或验收标准，评审除了提加测试也提合并和删除；你的全局规则里有「测试编写」一节时按它（`~/.claude/CLAUDE.md`、`~/.codex/AGENTS.md` 等），没有时用 bmadx 的缺省口径
 - 在 `AGENTS.md` 写入中文术语与记录约定（`CLAUDE.md` 通过 `@AGENTS.md` 引用）
@@ -70,5 +70,5 @@ npx skills add meihao86/bmadmax/skills/bmadx/bmadx-install --list
 | 看待办 / 看板 | 运行 `bmadx-kanban`，暂缓、待办和项目记忆都会出现在 `kanban.md` 里 |
 | 在测试服务器上部署、改设置等 | 做完用 `envlog.py` 追加一条测试环境记录（部署、回退、设置、服务器、观察、结果、上正式、待办、暂缓），原因必填；先进队列，定版时随定版提交写进 `STAGING-LOG.md` |
 | 把工单 X 转成测试环境记录 | 确认后把这张「其实是服务器上的事」的工单改记成测试环境记录，再请 Sofia 标为 dropped |
-| 正式环境的反馈 F-…… | 运营者把正式部署目录记的反馈贴给 Sofia，她建工单并在 Notes 写 `Feedback: F-…`；定版时 CHANGELOG 条目带上同一个编号 |
+| 带编号的用户反馈 | 把反馈贴给 Sofia，她按编号查重后建工单，Notes 写 `Feedback: <编号>`；定版时 CHANGELOG 条目带上同一个编号 |
 | 定版 | 提醒你输入 `/bmadx-release` |
