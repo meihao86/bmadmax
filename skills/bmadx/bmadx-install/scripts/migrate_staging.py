@@ -73,8 +73,15 @@ SECRET_RES = [
     re.compile(r"\b\d{6,12}:[A-Za-z0-9_-]{30,}\b"),
     re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}"),
     re.compile(r"://[^/\s:@]+:[^/\s@]{4,}@"),
-    re.compile(r"(?i)\b(?:password|passwd|pwd|secret|token|api[_-]?key)\s*[:=：]\s*(?!<)(?-i:(?![A-Z][A-Z0-9_]*\b))"
-               r"(?=[^\s<>]*\d)[^\s<>]{6,}"),
+    re.compile(r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}|\bglpat-[A-Za-z0-9_-]{20,}"),
+    # 赋值写法：变量名里任意位置有 password、secret、token、key 这类词（SECRET_KEY、AWS_SECRET_ACCESS_KEY、DB_PW），
+    # 值至少 8 位，且带数字、大小写混合或至少 12 位；值是全大写的环境变量名（DB_PASS）、<redacted> 这类占位、
+    # 「已改」「rotated」这类状态词时不算
+    re.compile(r"(?i)[A-Za-z0-9_.-]*(?:password|passwd|passphrase|pwd|secret|token|credential|api[_-]?key|access[_-]?key"
+               r"|private[_-]?key|(?<![a-z])pw(?![a-z])|(?<![a-z])pass(?![a-z]))[A-Za-z0-9_.-]*[\x60\"']?\s*[:=：]\s*[\"']?"
+               r"(?!<)(?-i:(?![A-Z][A-Z0-9_]*\b))"
+               r"(?=[\x21-\x7e]*?(?:\d|[a-z][\x21-\x7e]*?[A-Z]|[A-Z][\x21-\x7e]*?[a-z])|[\x21-\x7e]{12})"
+               r"[^\s<>\"'，。；]{8,}"),
     re.compile(r"(?:密码|口令|密钥|令牌)\s*(?:是|为)?\s*[:=：]?\s*(?!<)(?![A-Z][A-Z0-9_]*\b)"
                r"(?=[A-Za-z0-9!@#$%^&*_+=./-]*\d)[A-Za-z0-9!@#$%^&*_+=./-]{6,}"),
 ]
