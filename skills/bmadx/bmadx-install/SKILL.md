@@ -1,6 +1,6 @@
 ---
 name: bmadx-install
-description: 为当前项目安装或升级 bmadx 0.4.1：装好固定版本的 BMad v7.2.1 和 bmadx 的看板、定版、规范三个技能，写入项目级规则；从 0.3.x 升级时把 OPS.md 迁移成 STAGING-LOG.md。用户输入 /bmadx-install 或说「bmadx-install」「一键装 bmad」时使用。
+description: 为当前项目安装或升级 bmadx 0.4.1：装好固定版本的 BMad v7.2.1 和 bmadx 的看板、定版、规范三个技能，写入项目级规则。
 disable-model-invocation: true
 ---
 
