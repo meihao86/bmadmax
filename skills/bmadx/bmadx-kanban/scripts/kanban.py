@@ -7,12 +7,13 @@
 
   scan  [--initiative <名称>]   只读扫描，向 stdout 输出一个 JSON
   write --block <文件|->         把看板正文写进 kanban.md 的 AUTO 区，手写区原样保留
-  release-plan [--since <起点>]  按日期定版：列出还没定版的日子和还开着的「上正式」（只读）
-  release-apply --plan <文件|->  按日期定版：按确认过的计划打标签，提交 CHANGELOG.md、STAGING-LOG.md
+  release-plan [--since <起点>]  按日期定版：列出还没定版的日子和还开着的「升级注意」（只读）
+  release-apply --plan <文件|->  按日期定版：按确认过的计划打标签，提交 CHANGELOG.md、SERVER-LOG.md
                                  （和运营者同意的 README.md），不推送；--resume 接着做上一次没做完的
   tag-check --tag <标签>         semver 定版：标签归一化后（补 v）有没有被占用，并给出队列快照
   semver-apply --tag <标签> --files <文件,…> --queue <JSON> [--promote <文件|->]
-                                 semver 定版：技能写好 CHANGELOG 等文件后，把「上正式」接进升级注意、写 STAGING-LOG.md、
+                                 semver 定版：技能写好 CHANGELOG 等文件后，把「升级注意」记录接进 CHANGELOG、
+                                 写 SERVER-LOG.md、
                                  提交并打标签（不推送）；中断后用 release-apply --resume 续跑
 
 项目根目录取 --project-root，否则从当前目录向上找第一个含 _bmad/ 的文件夹；git 链接工作树里没有
@@ -102,7 +103,7 @@ END_RE = re.compile(r"^\s*<!-- END AUTO\b.*-->\s*$")
 
 def snapshot(root: Path, out_dir: Path) -> str:
     """扫描输入的指纹：HEAD 和当前分支、tag、发布分支和远端默认分支、BMad 配置、产出目录里的 md/toml、AGENTS.md、
-    STAGING-LOG.md、OPS.md 和测试环境记录队列、Claude Code 记忆。写入前核对，防止旧结果晚写。"""
+    服务器记录（含旧名）、OPS.md 和服务器记录队列、Claude Code 记忆。写入前核对，防止旧结果晚写。"""
     import hashlib
     h = hashlib.sha256()
     remote = remote_name(root) or "origin"
@@ -115,10 +116,10 @@ def snapshot(root: Path, out_dir: Path) -> str:
         h.update((r.stdout if r is not None and r.returncode == 0 else "").encode())
     files = [p for p in out_dir.rglob("*") if p.suffix in (".md", ".toml") and p.name != "kanban.md"
              and not skipped(root, p)] if out_dir.is_dir() else []
-    files += [root / n for n in ("AGENTS.md", "CLAUDE.md", "OPS.md", envlog.LOG_FILE)]
+    files += [root / n for n in ("AGENTS.md", "CLAUDE.md", envlog.OPS_FILE, envlog.LOG_FILE, envlog.OLD_LOG_FILE)]
     bmad = bmad_dir(root)  # BMad 配置（产出目录、版本方案等）
     files += [bmad / "config.toml", *sorted((bmad / "custom").glob("*.toml"))] if bmad.is_dir() else []
-    with contextlib.suppress(Exception):  # 测试环境记录的待提交队列
+    with contextlib.suppress(Exception):  # 服务器记录的待提交队列
         files += sorted(envlog.queue_dir(root).glob("*.json"))
     cm = claude_memory(root)
     files += [Path(i["file"]) for i in cm["items"]] if cm else []
@@ -130,7 +131,7 @@ def snapshot(root: Path, out_dir: Path) -> str:
 
 
 def scan_staging(root: Path, boards: list, u: dict) -> dict:
-    """测试环境部分：STAGING-LOG.md 和待提交队列。"""
+    """服务器部分：SERVER-LOG.md 和待提交队列。"""
     return staging_summary(root, boards, u)
 
 
@@ -252,7 +253,7 @@ def cmd_scan(args) -> None:
         ([result["unassigned"]["backlog"]] if result["unassigned"] and result["unassigned"]["backlog"] else [])
     if args.initiative:  # 待发布是全项目范围，只看一个专项时拿不到其他专项的验收状态
         result["unreleased"] = {"skipped": "只看单个专项时不计算待发布和流程外改动；去掉 --initiative 再看"}
-        result["staging"] = {"skipped": "测试环境部分是全项目范围；去掉 --initiative 再看"}
+        result["staging"] = {"skipped": "服务器部分是全项目范围；去掉 --initiative 再看"}
         result["tidy"] = {"skipped": "整理建议是全项目范围；去掉 --initiative 再看"}
     else:
         done_plans = {p for b in boards if isinstance(b, dict) for p in b.get("done_plans", [])}
@@ -431,12 +432,12 @@ def main() -> None:
     ra.add_argument("--resume", action="store_true", help="用进度文件里确认过的内容，接着做上一次没做完的定版")
     tc = sub.add_parser("tag-check", help="semver 定版：标签归一化后有没有被占用")
     tc.add_argument("--tag", required=True)
-    sv = sub.add_parser("semver-apply", help="semver 定版：提交技能写好的文件和 STAGING-LOG.md、打标签")
+    sv = sub.add_parser("semver-apply", help="semver 定版：提交技能写好的文件和 SERVER-LOG.md、打标签")
     sv.add_argument("--tag", required=True, help="这次定版的标签")
     sv.add_argument("--files", required=True, help="技能改好的文件，逗号分隔，必须含 CHANGELOG.md")
     sv.add_argument("--queue", required=True,
                     help="tag-check 输出的 staging_queue 原样传入（JSON）：只写确认时就在队列里的记录")
-    sv.add_argument("--promote", help="选进这一版的「上正式」JSON 列表（[{id, scope, text}]）所在文件，- 表示 stdin")
+    sv.add_argument("--promote", help="选进这一版的「升级注意」记录 JSON 列表（[{id, scope, text}]）所在文件，- 表示 stdin")
     args = ap.parse_args()
     {"scan": cmd_scan, "write": cmd_write, "release-plan": cmd_release, "release-apply": cmd_release,
      "tag-check": cmd_release, "semver-apply": cmd_release}[args.cmd](args)

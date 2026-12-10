@@ -2,20 +2,22 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""envlog — 项目的测试环境记录 STAGING-LOG.md：开发测试中的部署、回退、改设置、服务器操作，看到的情况和效果，
-部署这个版本时也要照做的、代码以外的改动（上正式），以及待办和暂缓。
+"""envlog — 项目的服务器记录 SERVER-LOG.md：项目在服务器上的部署、回退、改设置、服务器操作，看到的情况和效果，
+部署这个版本时也要照做的、代码以外的改动（升级注意），以及待办和暂缓。当前部署的版本、回退锚点和部署历史只记在这里。
 
   add    --type <类型> ... 先把一条记录放进待提交队列（<git 公共目录>/bmadx/ops-pending/），不改工作区
-  flush  [--message <提交说明>]   把队列里的记录按时间追加进 STAGING-LOG.md，只提交这一个文件，不推送
-  list   [--open]                  读出 STAGING-LOG.md 和队列里的全部记录（JSON）
+  flush  [--message <提交说明>]   把队列里的记录按时间追加进 SERVER-LOG.md，只提交这一个文件，不推送
+  list   [--open]                  读出 SERVER-LOG.md 和队列里的全部记录（JSON）
 
 为什么先进队列：记录要马上留下（不在发布分支、工作区有改动、正在构建时也一样），但往发布分支提交要挑安全的时候：
-在发布分支上、工作区干净、git 没被占用。flush 失败时 STAGING-LOG.md 恢复原样，记录留在队列里，不会丢；
+在发布分支上、工作区干净、git 没被占用。flush 失败时 SERVER-LOG.md 恢复原样，记录留在队列里，不会丢；
 已经提交过的同一条（同编号同内容）重跑时不会再写一遍。定版时，队列里的记录随定版提交一起写进去。
 
-STAGING-LOG.md 放在项目根目录（_bmad/ 所在的目录），是一张 Markdown 表，一条记录一行，只追加。
+SERVER-LOG.md 放在项目根目录（_bmad/ 所在的目录），是一张 Markdown 表，一条记录一行，只追加。
 编号 S-<YYMMDD>-<3 位十六进制>：同一台机器在锁内去重；两台机器各自编号撞上时，flush 发现同号不同内容会报错，
 不会悄悄覆盖。
+兼容旧版：0.4.x 的文件名 STAGING-LOG.md 和类型「上正式」照样读（类型读成「升级注意」）；还没改名的项目不往里写，
+flush 和定版会拒绝，记录留在队列里，重跑 /bmadx-install 改名后再写。
 本脚本会被单独复制到 _bmad/bmadx/scripts/ 运行，所以不导入同目录的其他模块。
 退出码：0 成功；1 参数或校验错误（不改任何东西）；2 现在不能提交或中途失败（记录留在队列里）。
 """
@@ -36,7 +38,9 @@ import tempfile
 import time
 from pathlib import Path
 
-LOG_FILE = "STAGING-LOG.md"
+LOG_FILE = "SERVER-LOG.md"
+OLD_LOG_FILE = "STAGING-LOG.md"  # 0.4.x 的文件名：照样读，不往里写
+OPS_FILE = "OPS.md"  # 0.3.x 的线上记录：只提示迁移
 TIMEOUT = 60
 TIME_FORMAT = "%Y-%m-%d %H:%M"
 COLUMNS = ("编号", "时间", "类型", "对象", "内容", "原因", "期限", "来源", "结果", "关联")
@@ -49,19 +53,20 @@ REQUIRED = {
     "服务器": ("object", "content", "reason", "result"),
     "观察": ("content", "reason"),  # 只记看到的情况，不是改动
     "结果": ("content", "ref"),  # 改动之后的效果，「关联」写是哪次改动
-    "上正式": ("object", "content", "reason"),  # 部署这个版本时也要照做的、代码以外的改动；定版时写进升级注意
+    "升级注意": ("object", "content", "reason"),  # 部署这个版本时也要照做的、代码以外的改动；定版时写进 CHANGELOG
     "待办": ("content", "reason", "due"),
     "暂缓": ("content", "reason", "due"),
     "完成": ("ref", "result"),
     "放弃": ("ref", "reason"),
     "更正": ("ref", "content", "reason"),
 }
+LEGACY_TYPES = {"上正式": "升级注意"}  # 0.4.x 的类型名：旧行和旧队列里的照样认
 ALIASES = {"deploy": "部署", "rollback": "回退", "setting": "设置", "server": "服务器", "observe": "观察",
-           "outcome": "结果", "promote": "上正式", "todo": "待办", "defer": "暂缓", "done": "完成", "drop": "放弃",
-           "correct": "更正"}
+           "outcome": "结果", "upgrade": "升级注意", "promote": "升级注意", "todo": "待办", "defer": "暂缓",
+           "done": "完成", "drop": "放弃", "correct": "更正"} | LEGACY_TYPES
 REF_TYPES = ("结果", "更正")  # 「关联」必须指向已有记录的类型（完成、放弃另外要求指向还开着的条目）
 EVENT_TYPES = ("部署", "回退", "设置", "服务器", "观察", "结果")
-OPEN_TYPES = ("待办", "暂缓", "上正式")  # 被「完成」「放弃」关闭之前一直开着
+OPEN_TYPES = ("待办", "暂缓", "升级注意")  # 被「完成」「放弃」关闭之前一直开着
 CLOSE_TYPES = ("完成", "放弃")
 ID_RE = re.compile(r"^S-\d{6}-[0-9a-f]{3}$")
 RESULTS_OK = ("成功", "success", "ok")
@@ -89,11 +94,12 @@ SECRET_RES = [
     re.compile(r"(?:密码|口令|密钥|令牌)\s*(?:是|为)?\s*[:=：]?\s*(?!<)(?![A-Z][A-Z0-9_]*\b)"
                r"(?=[A-Za-z0-9!@#$%^&*_+=./-]*\d)[A-Za-z0-9!@#$%^&*_+=./-]{6,}"),
 ]
-HEADER = ("# 测试环境记录\n\n"
-          "由 bmadx 的 `envlog.py` 追加，一行一条，不改旧行：开发测试中的部署、回退、设置改动、服务器操作，"
-          "看到的情况和效果，部署这个版本时也要照做的、代码以外的改动（上正式），以及待办和暂缓。"
-          "测试机的固定信息见 `docs/deploy.md`。不写密钥、密码、令牌的真实值。\n\n"
-          "| " + " | ".join(COLUMNS) + " |\n|" + "---|" * len(COLUMNS) + "\n")
+PREAMBLE = ("# 服务器记录\n\n"
+            "由 bmadx 的 `envlog.py` 追加，一行一条，不改旧行：项目在服务器上的部署、回退、设置改动、服务器操作，"
+            "看到的情况和效果，部署这个版本时也要照做的、代码以外的改动（升级注意），以及待办和暂缓。"
+            "「对象」写清是哪台机器上的哪个服务。当前部署的版本、回退锚点和部署历史以这里为准；"
+            "服务器的固定信息和部署做法见 `docs/deploy.md`。不写密钥、密码、令牌的真实值。\n\n")
+HEADER = PREAMBLE + "| " + " | ".join(COLUMNS) + " |\n|" + "---|" * len(COLUMNS) + "\n"
 
 
 class OpsError(Exception):
@@ -114,7 +120,7 @@ def git(root: Path, *args: str, check: bool = False) -> subprocess.CompletedProc
 
 
 def project_root(start: Path) -> Path:
-    """STAGING-LOG.md 所在的项目根目录：从 start 往上、到 git 仓库根为止，第一个有 _bmad/ 的目录；都没有就用仓库根。"""
+    """SERVER-LOG.md 所在的项目根目录：从 start 往上、到 git 仓库根为止，第一个有 _bmad/ 的目录；都没有就用仓库根。"""
     r = git(start, "rev-parse", "--show-toplevel")
     if r.returncode != 0:
         raise OpsError(f"不在 git 仓库里：{LOG_FILE} 要受版本管理")
@@ -142,7 +148,7 @@ def project_key(root: Path) -> str:
 
 def record_digest(rec: dict) -> str:
     """一条记录各字段内容的哈希：定版计划用它认出确认之后又被改过的队列记录。"""
-    return hashlib.sha256(json.dumps({k: normalize(rec.get(k)) for k in FIELDS}, ensure_ascii=False,
+    return hashlib.sha256(json.dumps({k: field_value(rec, k) for k in FIELDS}, ensure_ascii=False,
                                      sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 
@@ -180,6 +186,12 @@ def locked(directory: Path):
 def normalize(v: object) -> str:
     """把所有空白折叠成一个半角空格，去掉首尾空白。"""
     return " ".join(str(v or "").split())
+
+
+def field_value(rec: dict, f: str) -> str:
+    """比较用的字段值：规范化空白，旧类型名换成新的（队列文件里 0.4.x 的「上正式」和读出来的「升级注意」算同一条）。"""
+    v = normalize(rec.get(f, ""))
+    return LEGACY_TYPES.get(v, v) if f == "type" else v
 
 
 def escape(v: object) -> str:
@@ -230,7 +242,8 @@ def to_row(rec: dict) -> str:
 
 
 def parse_log(text: str, file: str = LOG_FILE) -> tuple[list[dict], list[str]]:
-    """读 STAGING-LOG.md 的表格行：返回 (记录, 警告)。认不出的行写进警告，不中断。"""
+    """读 SERVER-LOG.md（或旧名 STAGING-LOG.md）的表格行：返回 (记录, 警告)。认不出的行写进警告，不中断。
+    旧类型名（上正式）读成新的（升级注意），文件里的原文不动。"""
     recs, warns = [], []
     for n, line in enumerate(text.splitlines(), 1):
         if not line.lstrip().startswith("|"):
@@ -238,6 +251,8 @@ def parse_log(text: str, file: str = LOG_FILE) -> tuple[list[dict], list[str]]:
         cells = split_row(line)
         if not cells or cells[0] == COLUMNS[0] or set("".join(cells)) <= set("-: "):
             continue
+        if len(cells) == len(FIELDS):
+            cells[2] = LEGACY_TYPES.get(cells[2], cells[2])
         if len(cells) != len(FIELDS) or not ID_RE.match(cells[0]) or cells[2] not in REQUIRED:
             warns.append(f"{file}:{n} 认不出这一行（列数、编号或类型不对），已跳过")
             continue
@@ -268,11 +283,35 @@ def release_branch(root: Path) -> str:
 
 
 def committed_text(root: Path) -> str:
-    """发布分支上已提交的 STAGING-LOG.md（别的工作树可能已经提交过，当前工作区里的文件不一定最新）。"""
+    """发布分支上已提交的 SERVER-LOG.md（别的工作树可能已经提交过，当前工作区里的文件不一定最新）；
+    发布分支上还没改名时读旧名 STAGING-LOG.md。"""
     rb = release_branch(root)
+    if not rb:
+        return ""
     prefix = git(root, "rev-parse", "--show-prefix").stdout.strip()
-    r = git(root, "show", f"{rb}:{prefix}{LOG_FILE}") if rb else None
-    return r.stdout if r is not None and r.returncode == 0 else ""
+    for name in (LOG_FILE, OLD_LOG_FILE):
+        r = git(root, "show", f"{rb}:{prefix}{name}")
+        if r.returncode == 0:
+            return r.stdout
+    return ""
+
+
+def legacy_file(root: Path) -> str:
+    """工作区里还在的旧记录文件（0.4.x 的 STAGING-LOG.md、0.3.x 的 OPS.md）；没有时为空。"""
+    return next((n for n in (OLD_LOG_FILE, OPS_FILE) if (root / n).exists()), "")
+
+
+def check_renamed(root: Path) -> None:
+    """往 SERVER-LOG.md 写之前：旧文件还在时拒绝，免得记录分在新旧两个文件里。"""
+    old = legacy_file(root)
+    if old:
+        raise OpsError(f"项目里还有旧的 {old}：先重跑 /bmadx-install 把它转成 {LOG_FILE}，再写记录"
+                       "（记录留在队列里）", 2)
+
+
+def current_file(root: Path) -> str | None:
+    """工作区里正在用的记录文件名：SERVER-LOG.md，还没改名时是 STAGING-LOG.md；都没有时为 None。"""
+    return next((n for n in (LOG_FILE, OLD_LOG_FILE) if (root / n).is_file()), None)
 
 
 def load_committed(root: Path) -> list[dict]:
@@ -292,15 +331,23 @@ def read_queue(q: Path, warns: list[str]) -> list[dict]:
             if not ID_RE.match(str(rec.get("id", ""))):  # 0.3.x 的 O- 记录：要先用 bmadx-install 迁移
                 warns.append(f"队列里的 {f.name} 是旧版线上记录，还没迁移：重跑 /bmadx-install 处理")
                 continue
+            rec["type"] = LEGACY_TYPES.get(rec.get("type"), rec.get("type"))
             pending.append(rec)
     return pending
 
 
 def load_all(root: Path) -> tuple[list[dict], list[dict], list[str]]:
     """(已提交的记录, 队列里的记录, 警告)。已提交的记录合并工作区和发布分支上的文件，按编号去重。"""
-    p = root / LOG_FILE
-    recs, warns = parse_log(p.read_text(encoding="utf-8-sig", errors="replace")) if p.is_file() else ([], [])
-    seen = {r["id"] for r in recs}
+    recs, warns, seen = [], [], set()
+    for name in (LOG_FILE, OLD_LOG_FILE):  # 还没改名的项目读旧名
+        p = root / name
+        if p.is_file():
+            more, w = parse_log(p.read_text(encoding="utf-8-sig", errors="replace"), name)
+            warns += w
+            for r in more:
+                if r["id"] not in seen:
+                    recs.append(r)
+                    seen.add(r["id"])
     branch_recs, _ = parse_log(committed_text(root))
     for r in branch_recs:
         if r["id"] not in seen:
@@ -312,18 +359,20 @@ def load_all(root: Path) -> tuple[list[dict], list[dict], list[str]]:
     if old:
         warns.append(f"旧版队列（{old[0].parent}）里还有 {len(old)} 条没提交的记录，不确定属于哪个项目："
                      "请人工核对后用 envlog.py add 重新记，再删掉这些文件")
-    if (root / "OPS.md").is_file() and not p.is_file():
-        warns.append("项目里还是旧的 OPS.md、没有 STAGING-LOG.md：重跑 /bmadx-install 迁移")
+    old = legacy_file(root)
+    if old:
+        warns.append(f"项目里还有旧的 {old}：重跑 /bmadx-install 把它转成 {LOG_FILE}；转之前新记录留在队列里，"
+                     "flush 和定版不会写")
     return recs, pending, warns
 
 
 def corrected_ids(records: list[dict]) -> set[str]:
-    """被「更正」指向的记录：算当前状态（比如测试机上部署的是哪个提交）时不再用它们。"""
+    """被「更正」指向的记录：算当前状态（比如服务器上部署的是哪个提交）时不再用它们。"""
     return {r["ref"] for r in records if r["type"] == "更正"}
 
 
 def open_items(records: list[dict]) -> list[dict]:
-    """还开着的待办、暂缓和上正式：没有被「完成」「放弃」关闭的。"""
+    """还开着的待办、暂缓和升级注意：没有被「完成」「放弃」关闭的。"""
     closed = {r["ref"] for r in records if r["type"] in CLOSE_TYPES}
     return [r for r in records if r["type"] in OPEN_TYPES and r["id"] not in closed]
 
@@ -345,11 +394,11 @@ def new_id(now: dt.datetime, taken: set[str]) -> str:
 
 
 def same_record(a: dict, b: dict) -> bool:
-    return all(normalize(a.get(f, "")) == normalize(b.get(f, "")) for f in FIELDS)
+    return all(field_value(a, f) == field_value(b, f) for f in FIELDS)
 
 
 def make_record(rtype: str, fields: dict, now: dt.datetime, taken: set[str]) -> dict:
-    """校验并生成一条记录（不写任何东西）。定版给「上正式」记「完成」时也用它。"""
+    """校验并生成一条记录（不写任何东西）。定版给「升级注意」记「完成」时也用它。"""
     rec = {f: normalize(fields.get(f, "")) for f in FIELDS}
     rec["type"] = rtype
     rec["time"] = rec["time"] or now.strftime(TIME_FORMAT)
@@ -397,7 +446,7 @@ def cmd_add(args) -> dict:
         ref = normalize(fields["ref"])
         # 关闭只认发布分支上已提交的、或队列里的待办；只在别的分支工作区里看得到的不算
         if rtype in CLOSE_TYPES and ref not in {r["id"] for r in open_items(load_committed(root) + pending)}:
-            raise OpsError(f"{ref} 不是还开着的待办、暂缓或上正式（只认发布分支上已提交的和队列里的）")
+            raise OpsError(f"{ref} 不是还开着的待办、暂缓或升级注意（只认发布分支上已提交的和队列里的）")
         if rtype in REF_TYPES and ref not in {r["id"] for r in everything}:
             raise OpsError(f"「关联」里的 {ref} 不存在")
         if src and rtype not in CLOSE_TYPES:  # 由工单转来：同一张工单同一类记录已经记过就沿用，不重复追加
@@ -435,7 +484,7 @@ def sort_key(r: dict) -> tuple:
 
 
 def appended(old: bytes | None, recs: list[dict]) -> bytes:
-    """在 STAGING-LOG.md 末尾按时间追加记录（文件不存在就从表头开始），保留 BOM 和换行风格。"""
+    """在 SERVER-LOG.md 末尾按时间追加记录（文件不存在就从表头开始），保留 BOM 和换行风格。"""
     bom = old is not None and old.startswith(b"\xef\xbb\xbf")
     text = (old[3:] if bom else old).decode("utf-8") if old is not None else HEADER
     nl = "\r\n" if "\r\n" in text else "\n"
@@ -489,6 +538,7 @@ def cmd_flush(args) -> dict:
             raise OpsError("工作区有未提交的改动（可能有构建正在进行）：记录留在队列里，工作区干净后再 flush", 2)
         if (common_dir(root) / "bmadx" / "release-state.json").exists():
             raise OpsError("有一次没做完的定版：先用定版技能 release-apply --resume 做完，记录留在队列里", 2)
+        check_renamed(root)
         p = root / LOG_FILE
         if p.is_symlink() or (p.exists() and not p.is_file()):
             raise OpsError(f"{LOG_FILE} 是符号链接或不是普通文件，不写入：记录留在队列里", 2)
@@ -498,7 +548,7 @@ def cmd_flush(args) -> dict:
         if not todo:
             return {"ok": True, "flushed": 0, "already_recorded": [r["id"] for r in done], "warnings": warns}
         ids = [r["id"] for r in sorted(todo, key=sort_key)]
-        msg = args.message or f"chore(staging): 记录测试环境 {'、'.join(ids[:3])}{' 等' if len(ids) > 3 else ''}"
+        msg = args.message or f"chore(server-log): 服务器记录 {'、'.join(ids[:3])}{' 等' if len(ids) > 3 else ''}"
         if find_secret({"message": msg}):
             raise OpsError("提交说明里像是密钥、密码或令牌的真实值", 1)
         old = p.read_bytes() if p.exists() else None
@@ -540,8 +590,7 @@ def cmd_flush(args) -> dict:
 def cmd_list(args) -> dict:
     root = Path(args.project_root).resolve() if args.project_root else project_root(Path.cwd())
     recs, pending, warns = load_all(root)
-    out = {"file": LOG_FILE if (root / LOG_FILE).is_file() else None, "records": recs, "pending": pending,
-           "warnings": warns}
+    out = {"file": current_file(root), "records": recs, "pending": pending, "warnings": warns}
     if args.open:
         out["open"] = open_items(recs + pending)
     return out
@@ -552,8 +601,8 @@ def main() -> None:
     ap.add_argument("--project-root", help=f"项目根目录（{LOG_FILE} 所在）；默认从当前目录往上找有 _bmad/ 的目录")
     sub = ap.add_subparsers(dest="cmd", required=True)
     a = sub.add_parser("add", help="把一条记录放进待提交队列")
-    a.add_argument("--type", required=True, help="、".join(REQUIRED) + "（或英文 deploy、promote 等）")
-    for f, help_ in (("object", "对象：机器/服务（如 test-1/api）、设置项或服务器"),
+    a.add_argument("--type", required=True, help="、".join(REQUIRED) + "（或英文 deploy、upgrade 等）")
+    for f, help_ in (("object", "对象：机器/服务（如 srv-1/api）、设置项或服务器"),
                      ("content", "内容：提交号、改前 → 改后、做了什么、看到了什么、待办内容"), ("reason", "原因"),
                      ("result", "结果：成功、失败，或者效果"), ("due", "待办的到期时间，或暂缓的重新考虑条件"),
                      ("ref", "关联：完成、放弃、更正时写对应编号；结果写是哪次改动"),
@@ -563,7 +612,7 @@ def main() -> None:
     f = sub.add_parser("flush", help=f"把队列提交进 {LOG_FILE}")
     f.add_argument("--message")
     s = sub.add_parser("list", help="列出全部记录")
-    s.add_argument("--open", action="store_true", help="另外列出还开着的待办、暂缓和上正式")
+    s.add_argument("--open", action="store_true", help="另外列出还开着的待办、暂缓和升级注意")
     args = ap.parse_args()
     try:
         out = {"add": cmd_add, "flush": cmd_flush, "list": cmd_list}[args.cmd](args)

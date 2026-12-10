@@ -5,11 +5,11 @@
 ## 1. 定位与命名
 
 - **定位**：项目命令行用于服务器或容器内的运维查询与后台设置管理，仅限能登录服务器的人员或受控会话在容器/主机内运行，不开公网接口，不新增口令。开发期脚本（如生成 `docs/api-map.md`）放 `scripts/`，不放进项目命令行。
-- **命令名**：直接用项目名，不加 `cli` 后缀，格式为 `<项目名> <功能组> <动作>`（例如 `tybot config show`、`liveweb config set ...`、`flysearch health check`）。
+- **命令名**：直接用项目名，不加 `cli` 后缀，格式为 `<项目名> <功能组> <动作>`（例如 `myapp config show`、`web-portal config set ...`、`video-api health check`）。
 - **唯一性**：同一个项目只认一个主命令名；不同项目之间的命令名不得重复。若仓库名与命令名不一致，须在 `docs/admin.md` 写明。
 - **各技术栈注册方式**：
   - **Python**：在 `pyproject.toml` 的 `[project.scripts]` 中注册同名入口命令。
-  - **Django**：同样注册同名命令包装一层 `manage.py`（例如 `flysearch config show`）。
+  - **Django**：同样注册同名命令包装一层 `manage.py`（例如 `myapp config show`）。
   - **Node.js**：在 `package.json` 的 `bin` 中注册同名命令，并确保对应脚本打进运行镜像，容器内可直接执行 `<项目名>`。
 
 ## 2. 功能组划分
@@ -52,7 +52,7 @@
 
 ```json
 {
-  "project": "tybot",
+  "project": "myapp",
   "version": "v26.12.08",
   "migration": "0053_live_items",
   "generated_at": "2026-12-08T02:00:00Z",
@@ -102,7 +102,7 @@
 ## 6. 操作纪律与文档登记
 
 1. **风险项先获批**：修改带任何 `risk` 标签的设置前，**任何会话都必须先向运营者说明影响并获批**，不可擅自加 `--yes` 执行。
-2. **测试环境修改后记日志**：agent 在测试服务器上用 `config set --yes` 修改设置后，紧接着用 `envlog.py` 记一条「设置」记录，改前、改后和原因取自命令输出；密钥项只记「已改」，不取值。（正式环境的设置改动由正式运维流程记录。）
+2. **服务器上修改后记日志**：agent 在服务器上用 `config set --yes` 修改设置后，紧接着用 `envlog.py` 在服务器记录 `SERVER-LOG.md` 里记一条「设置」，改前、改后和原因取自命令输出，「对象」写清机器和服务；密钥项只记「已改」，不取值。
 3. **写进 `docs/admin.md`**：每个项目都在 `docs/admin.md` 写明自己的命令名、可用功能组和在服务器/容器内的实际调用方式，agent 照文档执行，不临时拼命令。
 
 ## 7. 落地与构建流程衔接

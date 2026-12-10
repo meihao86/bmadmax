@@ -14,7 +14,7 @@ from kb_common import git, read, rel
 ROOT_DIRS = {"backend", "web", "admin", "shared", "apps", "packages", "deploy", "docs", "scripts", "tests", "_bmad",
              "_bmad-output",
              ".claude", ".agents", ".github", ".gitlab", ".vscode", ".devcontainer"}
-ROOT_FILES = {"README.md", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "STAGING-LOG.md", "kanban.md", "LICENSE",
+ROOT_FILES = {"README.md", "AGENTS.md", "CLAUDE.md", "CHANGELOG.md", "SERVER-LOG.md", "kanban.md", "LICENSE",
               "LICENSE.md", "Makefile", "Dockerfile", "skills-lock.json", "CLAUDE.local.md"}
 CONFIG_RE = re.compile(
     r"^(\..+|package(-lock)?\.json|pnpm-(lock|workspace)\.yaml|yarn\.lock|bun\.lockb?|pyproject\.toml|uv\.lock"

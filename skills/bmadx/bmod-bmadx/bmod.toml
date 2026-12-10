@@ -1,6 +1,6 @@
 [bmod]
 code = "bmadx"
-version = "0.4.1"
+version = "0.5.0"
 update_source = "github:meihao86/bmadmax/skills/bmadx"
 skills = ["bmadx-kanban", "bmadx-release", "bmadx-standards"]
 required_skills = [
@@ -9,7 +9,7 @@ required_skills = [
 ]
 pre_install_message = ""
 post_install_message = """bmadx 已安装。
-/bmadx-kanban 汇总进度、待澄清、暂缓、复盘遗留、测试环境记录、待发布改动和整理建议到项目根目录的 kanban.md；/bmadx-release 手动定版（语义化版本或按日期）；bmadx-standards 是目录、README、项目命令行和接口的规范。
+/bmadx-kanban 汇总进度、待澄清、暂缓、复盘遗留、服务器记录、待发布改动和整理建议到项目根目录的 kanban.md；/bmadx-release 手动定版（语义化版本或按日期）；bmadx-standards 是目录、README、项目命令行和接口的规范。
 完成后自动刷新看板、中文术语约定这些项目级设置由全局的 /bmadx-install 写入。"""
 
 # Asked by `bmad setup`. bmadx-kanban and bmadx-release read the answer as modules.bmadx.version_scheme.

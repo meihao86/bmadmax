@@ -1,7 +1,7 @@
-"""按日期定版（version_scheme = date）：release-plan 列出还没定版的日子、每天的提交和还开着的「上正式」，
-release-apply 按确认过的计划打标签、写 CHANGELOG.md 和 STAGING-LOG.md（选中的「上正式」写进「升级注意」并记「完成」，
-队列里的测试环境记录一起写进去），运营者同意时连 README.md 一起，提交这几个文件，不推送。
-只有「上正式」、没有代码改动时，按今天生成一天的版本。
+"""按日期定版（version_scheme = date）：release-plan 列出还没定版的日子、每天的提交和还开着的「升级注意」记录，
+release-apply 按确认过的计划打标签、写 CHANGELOG.md 和 SERVER-LOG.md（选中的「升级注意」记录写进 CHANGELOG 的
+「升级注意」并记「完成」，队列里的服务器记录一起写进去），运营者同意时连 README.md 一起，提交这几个文件，不推送。
+只有「升级注意」记录、没有代码改动时，按今天生成一天的版本。
 
 标签打在哪：更早的日子打在当天最后一个对外改动的提交上，版本说明写进标签注释；最新的一天打在这次的
 CHANGELOG 提交上，这样最新标签里的 CHANGELOG 是完整的。分天的算法见 kb_days.py，和看板的「还有几天没定版」一致。
@@ -14,8 +14,8 @@ CHANGELOG 提交上，这样最新标签里的 CHANGELOG 是完整的。分天�
 每个文件判断是原样（照存的内容写）、已是预期内容（跳过）还是被别人改过（停下）；认「定版提交已经完成」时比对
 提交里每个文件的实际内容。最新的标签打好后才清掉已经进了定版提交的队列记录，最后删进度文件。
 
-semver 方案（semver-apply）：技能写好 CHANGELOG、版本号文件、lockfile（和 README）之后交给脚本，脚本把选中的「上正式」
-接进这一版的「升级注意」、写 STAGING-LOG.md，用同一套进度文件提交、打标签、清队列，中断后同样用 --resume 续跑。
+semver 方案（semver-apply）：技能写好 CHANGELOG、版本号文件、lockfile（和 README）之后交给脚本，脚本把选中的「升级注意」
+记录接进这一版的「升级注意」、写 SERVER-LOG.md，用同一套进度文件提交、打标签、清队列，中断后同样用 --resume 续跑。
 定版和 envlog.py 共用同一把仓库锁。"""
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ ACTIVE_PLAN_STATUSES = ("in-progress", "in-review")  # 正在构建的 plan
 UNRELEASED_NAMES = ("未发布", "[Unreleased]", "Unreleased")
 REMOTE_TIMEOUT = 20
 CHANGELOG = "CHANGELOG.md"
-STAGING = envlog.LOG_FILE
+SERVER_LOG = envlog.LOG_FILE
 README = "README.md"
 UPGRADE = "升级注意"
 BREAKING = "破坏性变更"
@@ -319,7 +319,7 @@ def parse_since(root: Path, ref: str, since: str) -> tuple[str, str]:
 
 def compute(root: Path, out_dir: Path, scheme: str, since: str, ref: str, promote_day: str = "") -> dict:
     """按当前仓库算出计划（不做前置检查）。plan 和 apply 都用它，保证两边一致。
-    promote_day：没有可定版的日子、只为「上正式」定版时，生成这一天（release-plan 给今天，apply 用计划里的那天，
+    promote_day：没有可定版的日子、只为「升级注意」记录定版时，生成这一天（release-plan 给今天，apply 用计划里的那天，
     跨过午夜也对得上）；标签打在这次的定版提交上。"""
     try:
         tags = tag_map(root, ref)
@@ -389,7 +389,7 @@ def pending_state(root: Path) -> dict | None:
 
 
 def promote_candidates(root: Path) -> tuple[list[dict], int, list[str]]:
-    """还开着的「上正式」（发布分支上已提交的和队列里的），队列里的记录条数，警告。"""
+    """还开着的「升级注意」记录（发布分支上已提交的和队列里的），队列里的记录条数，警告。"""
     try:
         recs, pending, warns = envlog.load_all(root)
     except envlog.OpsError as e:
@@ -399,14 +399,14 @@ def promote_candidates(root: Path) -> tuple[list[dict], int, list[str]]:
         _, todo = envlog.check_pending(root, pending)
     except envlog.OpsError as e:
         todo = pending
-        warns.append(f"测试环境记录有问题，定版时会被拒绝：{e}")
+        warns.append(f"服务器记录有问题，定版时会被拒绝：{e}")
     corrected = envlog.corrected_ids(committed + todo)
     queued = {r["id"] for r in todo}
     out = [{k: r.get(k) for k in ("id", "time", "object", "content", "reason")}
            | {"queued": r["id"] in queued, "corrected": r["id"] in corrected}
-           for r in envlog.open_items(committed + todo) if r["type"] == "上正式"]
+           for r in envlog.open_items(committed + todo) if r["type"] == "升级注意"]
     if len(committed) < len(recs):
-        warns.append(f"工作区的 {STAGING} 里有发布分支上没提交的记录：定版只认发布分支上的")
+        warns.append(f"工作区的 {SERVER_LOG} 里有发布分支上没提交的记录：定版只认发布分支上的")
     return out, len(pending), warns
 
 
@@ -491,7 +491,7 @@ def check_history(old: bytes | None, new: bytes, new_tags: list[str]) -> None:
     mine = {normalize_tag(t) for t in new_tags}
     changed = [v for v, items in before.items() if v not in mine and after.get(v) != items]
     if changed:
-        raise ReleaseError(f"已发布版本的「升级注意」不能改动（会让运维侧的执行编号对不上）：{'、'.join(changed)}。"
+        raise ReleaseError(f"已发布版本的「升级注意」不能改动（已经照着做过的人会对不上）：{'、'.join(changed)}。"
                            "要补充就写进这一版的升级注意", 2)
 
 
@@ -530,7 +530,7 @@ def check_notes(text: object, tag: str, allow_empty: bool = False) -> str:
 
 
 def with_upgrades(notes: str, items: list[str]) -> str:
-    """把「上正式」条目放进「升级注意」：已有这一节就接在它末尾，没有就新建在第一个小节前面（没有小节时放在最后）。"""
+    """把选中的「升级注意」记录放进说明的「升级注意」一节：已有这一节就接在它末尾，没有就新建在第一个小节前面（没有小节时放在最后）。"""
     if not items:
         return notes
     lines = notes.splitlines()
@@ -568,7 +568,7 @@ def validate_plan(plan: object) -> list[dict]:
             raise ReleaseError(f"标签名 {d['tag']} 不是 {d['date']} 这一天的日期版本号")
         if not SHA_RE.match(d["sha"]):
             raise ReleaseError(f"计划里 {d['tag']} 的提交号不对")
-        d["notes"] = check_notes(d.get("notes"), d["tag"], allow_empty=promote_only)  # 只有「上正式」时可以不写
+        d["notes"] = check_notes(d.get("notes"), d["tag"], allow_empty=promote_only)  # 只有「升级注意」记录时可以不写
     if not isinstance(plan.get("token"), str) or not isinstance(plan.get("since", ""), str):
         raise ReleaseError("计划格式不对：缺 token")
     tags = {d["tag"] for d in days}
@@ -590,9 +590,9 @@ def validate_plan(plan: object) -> list[dict]:
         if envlog.find_secret({"text": it["text"], "scope": it["scope"]}):
             raise ReleaseError(f"{it['id']} 要做的事或范围里像是密钥、密码或令牌的真实值：环境变量只写变量名")
         if any(it["id"] in d["notes"] for d in days):
-            raise ReleaseError(f"{it['id']} 已经写在版本说明里了：「上正式」只在 promote 里交，脚本会接进升级注意")
+            raise ReleaseError(f"{it['id']} 已经写在版本说明里了：「升级注意」记录只在 promote 里交，脚本会接进升级注意")
     if plan.get("promote_only") and not promote:
-        raise ReleaseError("这次只为「上正式」定版，但计划里没有选中任何「上正式」")
+        raise ReleaseError("这次只为「升级注意」记录定版，但计划里没有选中任何一条")
     queue = plan.get("staging_queue")
     if not isinstance(queue, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in queue.items()):
         raise ReleaseError("计划格式不对：缺 staging_queue（release-plan 给的队列快照）")
@@ -613,7 +613,7 @@ def safe_target(root: Path, name: str = CHANGELOG) -> Path:
 
 def staging_content(root: Path, closes: list[tuple[str, str]], now: dt.datetime,
                     confirmed: dict[str, str]) -> tuple[bytes | None, bytes | None, list[dict], list[dict]]:
-    """要写的 STAGING-LOG.md：确认时就在队列里的记录（confirmed：编号 → 内容哈希），加上每个 (编号, 标签) 的
+    """要写的 SERVER-LOG.md：确认时就在队列里的记录（confirmed：编号 → 内容哈希），加上每个 (编号, 标签) 的
     「完成」。之后才进队列的留着；确认过的记录不见了或内容变了就停下。调用方持有仓库锁。
     返回 (写之前的内容, 要写成的内容, 写进去的队列记录, 生成的「完成」)；什么都不用写时后两个内容是 None。"""
     try:
@@ -622,26 +622,30 @@ def staging_content(root: Path, closes: list[tuple[str, str]], now: dt.datetime,
         _, todo = envlog.check_pending(root, pending)
         committed = envlog.load_committed(root)
     except envlog.OpsError as e:
-        raise ReleaseError(f"测试环境记录有问题：{e}", 2) from None
+        raise ReleaseError(f"服务器记录有问题：{e}", 2) from None
     now_q = {r["id"]: envlog.record_digest(r) for r in pending}
     gone = [i for i, h in confirmed.items() if now_q.get(i) != h and i not in {r["id"] for r in committed}]
     if gone:
         raise ReleaseError(f"确认之后，队列里的 {'、'.join(sorted(gone))} 不见了或内容变了：重新生成计划再确认", 2)
     todo = [r for r in todo if r["id"] in confirmed]
-    opens = {r["id"] for r in envlog.open_items(committed + todo) if r["type"] == "上正式"}
+    opens = {r["id"] for r in envlog.open_items(committed + todo) if r["type"] == "升级注意"}
     missing = [i for i, _ in closes if i not in opens]
     if missing:
-        raise ReleaseError(f"{'、'.join(missing)} 不是还开着的「上正式」（只认发布分支上已提交的和队列里的）")
+        raise ReleaseError(f"{'、'.join(missing)} 不是还开着的「升级注意」记录（只认发布分支上已提交的和队列里的）")
     taken = {r["id"] for r in committed + pending}
     made = []
     for rid, tag in closes:
         rec = envlog.make_record("完成", {"ref": rid, "result": f"已交给 {tag}"}, now, taken)
         taken.add(rec["id"])
         made.append(rec)
-    p = safe_target(root, STAGING)
+    p = safe_target(root, SERVER_LOG)
     old = p.read_bytes() if p.exists() else None
     if not todo and not made:
         return old, None, [], []
+    try:  # 旧记录文件（0.4.x 的旧名、0.3.x 的 OPS.md）还在时不写新文件，免得记录分在两处
+        envlog.check_renamed(root)
+    except envlog.OpsError as e:
+        raise ReleaseError(str(e), 2) from None
     return old, envlog.appended(old, todo + made), todo, made
 
 
@@ -689,7 +693,7 @@ def _apply(root: Path, out_dir: Path, scheme: str, plan: dict | None, days: list
         old_st, new_st, queued, made = staging_content(root, [(it["id"], it["tag"]) for it in promote],
                                                        dt.datetime.now().astimezone(), plan["staging_queue"])
         if new_st is not None:
-            files[STAGING] = file_entry(old_st, new_st)
+            files[SERVER_LOG] = file_entry(old_st, new_st)
         readme = plan.get("readme")
         if readme is not None:
             rp = safe_target(root, README)
@@ -755,7 +759,7 @@ def _run(root: Path, state: dict) -> dict:
 
 
 def plan_digest(plan: dict) -> str:
-    """计划里「上正式」的选择、README 和队列快照：续跑时换了这些也算换了计划。"""
+    """计划里「升级注意」记录的选择、README 和队列快照：续跑时换了这些也算换了计划。"""
     return hashlib.sha256(json.dumps({"promote": plan.get("promote") or [], "readme": plan.get("readme"),
                                       "staging_queue": plan.get("staging_queue")},
                                      ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
@@ -904,7 +908,7 @@ def commit_changelog(root: Path, state: dict) -> None:
             prefix = g(root, "rev-parse", "--show-prefix").strip()
             dirty = {ln[3:] for ln in g(root, "status", "--porcelain", "--untracked-files=all").splitlines()
                      if ln.strip()}
-            mine = {prefix + n for n in state["files"] if n != STAGING} if state.get("scheme") == "semver" else set()
+            mine = {prefix + n for n in state["files"] if n != SERVER_LOG} if state.get("scheme") == "semver" else set()
             if dirty - mine:
                 problems.append("工作区还有改动")
         extra = "；" + "；".join(problems) + "，请人工处理" if problems else "，已恢复原样"
@@ -945,15 +949,15 @@ def changelog_section(text: str, tag: str) -> tuple[int, int, list[str]]:
 
 def semver_apply(root: Path, scheme: str, tag: str, files: list[str], promote: list[dict],
                  confirmed: dict[str, str]) -> dict:
-    """semver 定版：技能已经在工作区写好 files（必须含 CHANGELOG.md）。脚本把「上正式」接进这一版的升级注意，
-    写 STAGING-LOG.md，存进度文件后提交、打标签、清队列。"""
+    """semver 定版：技能已经在工作区写好 files（必须含 CHANGELOG.md）。脚本把选中的「升级注意」记录接进这一版的
+    升级注意，写 SERVER-LOG.md，存进度文件后提交、打标签、清队列。"""
     if scheme != "semver":
         raise ReleaseError(f"项目的版本方案是 {scheme or '未设置'}，不是 semver")
     if not semver_key(tag):
         raise ReleaseError(f"{tag} 不是 主.次.修订（可带预发布后缀）的版本号")
     files = sorted({f.strip() for f in files if f.strip()})
-    if CHANGELOG not in files or STAGING in files:
-        raise ReleaseError(f"--files 要包含 {CHANGELOG}，不要包含 {STAGING}（它由脚本写）")
+    if CHANGELOG not in files or SERVER_LOG in files:
+        raise ReleaseError(f"--files 要包含 {CHANGELOG}，不要包含 {SERVER_LOG}（它由脚本写）")
     for it in promote:
         if not isinstance(it, dict) or not all(isinstance(it.get(k), str) for k in ("id", "scope", "text")):
             raise ReleaseError("promote 的每一项都要有 id、scope、text")
@@ -995,7 +999,7 @@ def semver_apply(root: Path, scheme: str, tag: str, files: list[str], promote: l
         body = "".join(lines[head + 1:cut]).strip("\n")
         nl = "\r\n" if lines[head].endswith("\r\n") else "\n"
         if any(it["id"] in body for it in promote):
-            raise ReleaseError("「上正式」已经写在 CHANGELOG 里了：只在 promote 里交，脚本会接进升级注意")
+            raise ReleaseError("「升级注意」记录已经写在 CHANGELOG 里了：只在 promote 里交，脚本会接进升级注意")
         new_body = check_notes(with_upgrades(body, [f"- [{it['scope']}] {it['text']}（{it['id']}）" for it in promote]),
                                tag)
         tail = ([nl] + trailer if trailer else []) + lines[end:]
@@ -1012,7 +1016,7 @@ def semver_apply(root: Path, scheme: str, tag: str, files: list[str], promote: l
         old_st, new_st, queued, made = staging_content(root, [(it["id"], tag) for it in promote],
                                                        dt.datetime.now().astimezone(), confirmed)
         if new_st is not None:
-            entries[STAGING] = file_entry(old_st, new_st)
+            entries[SERVER_LOG] = file_entry(old_st, new_st)
         state = {"scheme": "semver", "token": "", "branch": name, "release_commit": ref,
                  "days": [[dt.date.today().isoformat(), tag, ""]], "notes": {tag: new_body},
                  "message": f"chore(release): 发布 {tag}", "remote": remote, "remote_url": url, "files": entries,

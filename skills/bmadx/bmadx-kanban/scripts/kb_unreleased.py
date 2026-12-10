@@ -36,8 +36,8 @@ OUTPUT_DIRS = {"backlog", "party-mode", "raw", "notes", "archive"}
 OUTPUT_FILES = {"deferred-work.md", ".memlog.md", "kanban.md"}
 MERGE_CHECK_CAP = 50  # 最多检查几个合并提交
 OFF_FLOW_CAP = 20  # 流程外改动最多列几条
-# 记账文件：测试环境记录 STAGING-LOG.md（envlog.py 维护），以及 0.3.x 的线上记录 OPS.md（历史提交里还有）
-LEDGER_FILES = {"STAGING-LOG.md", "OPS.md"}
+# 记账文件：服务器记录 SERVER-LOG.md（envlog.py 维护），以及历史提交里的旧名 STAGING-LOG.md（0.4.x）和 OPS.md（0.3.x）
+LEDGER_FILES = {"SERVER-LOG.md", "STAGING-LOG.md", "OPS.md"}
 
 
 def releasable(fm: dict, done_plans: set, f: str) -> bool:
@@ -74,7 +74,7 @@ def read_log(root: Path, rng: str) -> list[dict]:
 
 
 def output_matcher(root: Path, out_dir: Path) -> Callable[[str], bool]:
-    """返回判断「相对项目根目录的路径是不是 BMad 产出或记账文件」的函数。测试环境记录 STAGING-LOG.md 和旧的 OPS.md 也算记账文件：
+    """返回判断「相对项目根目录的路径是不是 BMad 产出或记账文件」的函数。服务器记录（LEDGER_FILES，含旧名）也算记账文件：
     只改了它的提交不算对外改动，也不算流程外改动。"""
     if out_dir == root:  # 产出目录就是项目根目录：按名字认出 BMad 产出
         def in_out(x: str) -> bool:
@@ -175,7 +175,7 @@ def unreleased(root: Path, out_dir: Path, done_plans: set | None = None, refs: d
     warnings: list[str] = []
     try:
         if git(root, "rev-parse", "--show-toplevel") is None:
-            return {"error": "不是 git 仓库，无法确定上次发版"}
+            return {"error": "不是 git 仓库，无法确定上次定版"}
         head = (git(root, "rev-parse", "-q", "--verify", "HEAD^{commit}") or "").strip()
         has_head = bool(head)
         branch = (git(root, "symbolic-ref", "-q", "--short", "HEAD") or "").strip()

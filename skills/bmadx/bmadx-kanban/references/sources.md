@@ -13,9 +13,9 @@
 | `pitfalls` | 项目根目录 `AGENTS.md`（或 `CLAUDE.md`）里标题含 pitfall 的段落，`bmad-project-context` 维护。放进第二部分「注意事项」，只给条数和链接，不展开 |
 | `index` | 第五部分资料索引里全项目范围的条目，见下文 |
 | `unreleased` | 第六部分待发布，见下文 |
-| `staging` | 测试环境部分，见下文「七、测试环境」；带 `--initiative` 时为 `{"skipped": …}` |
+| `staging` | 服务器部分，见下文「七、服务器」；带 `--initiative` 时为 `{"skipped": …}` |
 | `tidy` | 整理建议，见下文「八、整理建议」；带 `--initiative` 时为 `{"skipped": …}` |
-| `snapshot` | 扫描输入的指纹（HEAD、tag、发布分支 main / master、产出目录里的 md 和 toml、AGENTS.md、STAGING-LOG.md 和测试环境记录的待提交队列、Claude Code 记忆）。写入时用 `--snapshot` 传回，脚本核对扫描之后没有变化；带 `--initiative` 时为 null，单专项的结果不写入 |
+| `snapshot` | 扫描输入的指纹（HEAD、tag、发布分支 main / master、产出目录里的 md 和 toml、AGENTS.md、服务器记录 SERVER-LOG.md 和它的待提交队列、Claude Code 记忆）。写入时用 `--snapshot` 传回，脚本核对扫描之后没有变化；带 `--initiative` 时为 null，单专项的结果不写入 |
 | `warnings` | 产出目录不存在、active initiative 文件夹不存在、产出目录就是项目根目录等 |
 
 ## 一、进度（`board`）
@@ -103,7 +103,7 @@
 
 ## 六、待发布（`unreleased`）
 
-发布分支上上一个版本 tag 以来、还没发布的改动，是下个版本 changelog 的草稿。`bmadx-release` 发版时读的是同一份数据。
+发布分支上上一个版本 tag 以来、还没发布的改动，是下个版本 changelog 的草稿。`bmadx-release` 定版时读的是同一份数据。
 
 发布分支是 `main`，没有时 `master`，再没有时远端默认分支：停在别的分支时也按发布分支算，标签、提交范围和 plan 都按它读，当前分支上还没合并的改动不算。
 
@@ -111,10 +111,10 @@
 |---|---|
 | `skipped` | 带 `--initiative` 扫描时出现，这时不计算待发布和流程外改动（待发布是全项目范围）；整部分只写这一句 |
 | `version_scheme` | 生效的版本方案：`semver` 或 `date`。来自项目设置 `modules.bmadx.version_scheme`（`bmad setup` 时回答）；没设置时按已有标签推断；已经出现语义化版本标签时一律是 `semver`（日期定版应停用，`warnings` 会提示改设置） |
-| `last_tag` | 发布分支上可达的最新版本 tag，为空表示还没发过版。语义化版本：`v1.2.3`、`1.2.3`、`v1.2.3-rc.1` 都认，各段不带前导零，带不带 `v` 混用也按数值比较，带构建元数据 `+...` 的不认。日期版本：`v26.12.05`、同一天再定一版 `v26.12.05.1`，以及旧写法 `v2026.12.05`、`v2026.12.05.2`；月、日两位，必须是真实存在的日子；新旧写法按日期和序号一起排序。`v20.10.12` 这种两种都说得通的按 `version_scheme` 归类 |
+| `last_tag` | 发布分支上可达的最新版本 tag，为空表示还没定过版。语义化版本：`v1.2.3`、`1.2.3`、`v1.2.3-rc.1` 都认，各段不带前导零，带不带 `v` 混用也按数值比较，带构建元数据 `+...` 的不认。日期版本：`v26.12.05`、同一天再定一版 `v26.12.05.1`，以及旧写法 `v2026.12.05`、`v2026.12.05.2`；月、日两位，必须是真实存在的日子；新旧写法按日期和序号一起排序。`v20.10.12` 这种两种都说得通的按 `version_scheme` 归类 |
 | `ignored_tags` | 形似日期、但日子不存在的 tag（如 `v26.13.01`、`v24.02.30`）：当成写错的日期忽略，不当成语义化版本 |
 | `release_branch` / `release_commit` / `current_branch` / `on_release_branch` | 发布分支名和它的提交、当前分支，以及当前是不是就在发布分支上（按分支名判断，功能分支和 main 指向同一个提交时也不算）；不在时 `warnings` 会说明。注意：这时待发布的标签、提交和 plan 按发布分支读，但验收状态（`done_plans`）和工单编号来自当前分支的工单树 |
-| `first_release` | 还没发过版时为 true，范围是整个提交历史 |
+| `first_release` | 还没定过版时为 true，范围是整个提交历史 |
 | `base_version` / `base_version_file` | 没有 tag 时，从版本号文件读到的当前版本和文件名，作为建议版本号的起点（`package.json`、`pyproject.toml`、`Cargo.toml`、`VERSION`，以及 BMad 模块记录 `bmod-<code>/bmod.toml`） |
 | `entries.<类别>` | 类别为 `added`（新增）、`changed`（变更）、`fixed`（修复）、`removed`（移除）、`security`（安全）、`other`（其他，默认不列） |
 | `entries` 里 `source: plan` 的条目 | 带 `ref`（工单全局编号，changelog 写「工单 <ref>」）。可发布的 plan：已验收（done，含外部看板同步来的），或不挂工单的 build 已到 built（BMad 不会把它们标成 done）。只算受 git 管理的 plan。归属本版的条件是范围内有它的实现提交（plan 和产出目录外的代码在同一个提交里）。按 plan 的 `type` 分类：feature → 新增，bugfix → 修复，refactor → 变更，chore → 其他；没有或不认识的 `type` 归为变更，并带 `type_unknown` |
@@ -129,28 +129,28 @@
 | `merge_changes` | 合并提交在合并时另外改动的产出目录外文件（`git show --remerge-diff`，需要 git 2.36 以上），普通提交里没有这些改动。带 `sha`、`subject`、`files`、`file_count`；最多检查 50 个合并提交 |
 | `suggested_bump` / `suggested_version` | 建议的升级级别和版本号：有破坏性变更升主版本号（major；0.x 阶段升次版本号），有新增升次版本号（minor），否则升修订号（patch）；上一个 tag 是预发布版时为 `release`，建议定稿成同号正式版；日期方案时为 `date`，版本号是今天的日期（今天已经定过版就加序号，如 `v26.12.07.1`）；没有可发布的改动时为空 |
 | `count` | 除「其他」外的条目数（破坏性变更条目按原类别计入） |
-| `off_flow` / `off_flow_total` | 流程外改动：范围内改了产出目录外的文件、却没有 plan 一起提交的提交（没走 `bmad-build`；只改了测试环境记录 `STAGING-LOG.md` 或 0.3.x 的 `OPS.md` 的不算），最新的在前，最多 20 条；`off_flow_total` 是总数。每条带 `sha`、`subject`、`files`（最多 5 个）、`file_count`。和 `entries` 里 `source: commit` 的条目基本是同一批提交（不含 `plan_deleted` 的），用途不同：这里提醒哪些改动没留下 plan、决定和暂缓记录 |
-| `undated_days` | 日期方案时，上一个日期标签以来有对外改动、还没定版的日子（`YYYY-MM-DD`）。和 `/bmadx-release` 的定版计划用同一套算法（`kb_days.py`）：只看发布分支的第一父链，合并进来的改动按合并那天算，按提交时间的本地日期分天；只改 BMad 产出、只改 `STAGING-LOG.md`（或 0.3.x 的 `OPS.md`）、定版提交都不算。还没有日期标签，或上一个日期标签不在主线上时为空，原因写在 `warnings` 里；不是日期方案时为空 |
+| `off_flow` / `off_flow_total` | 流程外改动：范围内改了产出目录外的文件、却没有 plan 一起提交的提交（没走 `bmad-build`；只改了服务器记录 `SERVER-LOG.md` 或旧版记录文件的不算），最新的在前，最多 20 条；`off_flow_total` 是总数。每条带 `sha`、`subject`、`files`（最多 5 个）、`file_count`。和 `entries` 里 `source: commit` 的条目基本是同一批提交（不含 `plan_deleted` 的），用途不同：这里提醒哪些改动没留下 plan、决定和暂缓记录 |
+| `undated_days` | 日期方案时，上一个日期标签以来有对外改动、还没定版的日子（`YYYY-MM-DD`）。和 `/bmadx-release` 的定版计划用同一套算法（`kb_days.py`）：只看发布分支的第一父链，合并进来的改动按合并那天算，按提交时间的本地日期分天；只改 BMad 产出、只改 `SERVER-LOG.md`（或旧版记录文件）、定版提交都不算。还没有日期标签，或上一个日期标签不在主线上时为空，原因写在 `warnings` 里；不是日期方案时为空 |
 | `warnings` | 读取 git 超时等，写进扫描提示 |
 | `error` | 无法计算待发布内容的原因（如不是 git 仓库、找不到发布分支），写进扫描提示 |
 
-## 七、测试环境（`staging`）
+## 七、服务器（`staging`）
 
-测试环境记录 `STAGING-LOG.md` 在项目根目录（`_bmad/` 所在的目录），由 bmadx 自带的 `_bmad/bmadx/scripts/envlog.py` 维护：测试服务器上的部署、回退、设置改动、服务器操作，看到的情况（观察）和效果（结果），正式环境也要照做的改动（上正式），以及测试环境的待办和暂缓。记录先进待提交队列（`<git 公共目录>/bmadx/ops-pending/<项目>/`，不在工作区），由 `envlog.py flush` 或定版提交进 `STAGING-LOG.md`。已提交的记录合并读当前工作区和发布分支上的 `STAGING-LOG.md`。被「更正」指向的记录不参与当前状态的计算。测试环境记录不算待发布，也不算开发进度。正式环境不归 bmadx，看板不显示。
+服务器记录 `SERVER-LOG.md` 在项目根目录（`_bmad/` 所在的目录），由 bmadx 自带的 `_bmad/bmadx/scripts/envlog.py` 维护：项目在服务器上的部署、回退、设置改动、服务器操作，看到的情况（观察）和效果（结果），部署这个版本时也要照做的、代码以外的改动（升级注意），以及服务器上的待办和暂缓。记录先进待提交队列（`<git 公共目录>/bmadx/ops-pending/<项目>/`，不在工作区），由 `envlog.py flush` 或定版提交进 `SERVER-LOG.md`。已提交的记录合并读当前工作区和发布分支上的记录文件；还没改名的项目读旧文件，`warnings` 会提醒重跑 `/bmadx-install`。被「更正」指向的记录不参与当前状态的计算。服务器记录不算待发布，也不算开发进度。
 
 | 字段 | 含义 |
 |---|---|
-| `file` | `STAGING-LOG.md`：工作区里有这个文件，或发布分支上已经有记录时；都没有时为 null |
+| `file` | 记录文件名：工作区里的 `SERVER-LOG.md`（还没改名的项目是旧文件名），或发布分支上已经有记录时的 `SERVER-LOG.md`；都没有时为 null |
 | `count` / `pending` | 已提交的记录条数（工作区和发布分支上的合并去重）；本项目队列里还没提交的条数 |
-| `services` | 测试服务器上各「对象」（机器/服务，如 `test-1/api`）当前部署的：按时间最后一条结果为成功、没被更正的「部署」或「回退」。带 `content`（提交号或版本）、`time`、`type`、`id`、`line`、`queued` |
-| `promote` | 还没交给定版的「上正式」（没被「完成」「放弃」关闭）：带 `object`、`content`、`reason`；`corrected` 为 true 表示被更正过。定版时由运营者选进 CHANGELOG 的升级注意 |
-| `open` | 还开着的测试环境待办：`overdue` 为 true 表示到期时间已过；`queued` 表示还在队列里；带 `line` 和 `source`（由哪张工单转来） |
-| `deferred` | 还开着的测试环境暂缓，`due` 是重新考虑的条件 |
+| `services` | 服务器上各「对象」（机器/服务，如 `srv-1/api`）当前部署的：按时间最后一条结果为成功、没被更正的「部署」或「回退」。带 `content`（提交号或版本）、`time`、`type`、`id`、`line`、`queued` |
+| `promote` | 还没交给定版的「升级注意」记录（没被「完成」「放弃」关闭）：带 `object`、`content`、`reason`；`corrected` 为 true 表示被更正过。定版时由运营者选进 CHANGELOG 的升级注意 |
+| `open` | 还开着的服务器待办：`overdue` 为 true 表示到期时间已过；`queued` 表示还在队列里；带 `line` 和 `source`（由哪张工单转来） |
+| `deferred` | 还开着的服务器暂缓，`due` 是重新考虑的条件 |
 | `recent` | 最近 10 条事件（部署、回退、设置、服务器、观察、结果），最新的在前；每条带 `line`（行号，只在发布分支上或还在队列里时为 null）、`queued`，被更正过的带 `corrected` |
 | `frequent_settings` | 30 天内同一对象成功改了 3 次以上的设置（失败的尝试不算），带每次的改动和原因：提示考虑固化进代码 |
 | `undated_days` | 同 `unreleased.undated_days` |
-| `suspect_tickets` | 疑似测试服务器上的事的工单：还没完成、标题只说调设置或开关的；或已验收、却找不到改过产品文件的实现提交的。只做提示 |
-| `warnings` / `error` | 认不出的行、队列文件读不出来、还没迁移的旧 `OPS.md` 或旧队列、不在 git 仓库等，写进扫描提示 |
+| `suspect_tickets` | 疑似服务器上的事的工单：还没完成、标题只说调设置或开关的；或已验收、却找不到改过产品文件的实现提交的。只做提示 |
+| `warnings` / `error` | 认不出的行、队列文件读不出来、还没迁移的旧记录文件或旧队列、不在 git 仓库等，写进扫描提示 |
 
 ## 八、整理建议（`tidy`）
 
@@ -158,7 +158,7 @@
 
 | 字段 | 含义 |
 |---|---|
-| `root_extras` | 项目根目录下不在白名单里的文件和目录（目录带 `/`）。白名单：规范里的目录（`backend/`、`web/`、`admin/`、`shared/`、`deploy/`、`docs/`、`scripts/`、`tests/` 等）、约定文件（`README.md`、`AGENTS.md`、`CHANGELOG.md`、`STAGING-LOG.md` 等）、点开头的文件和各语言的锁文件、工具配置 |
+| `root_extras` | 项目根目录下不在白名单里的文件和目录（目录带 `/`）。白名单：规范里的目录（`backend/`、`web/`、`admin/`、`shared/`、`deploy/`、`docs/`、`scripts/`、`tests/` 等）、约定文件（`README.md`、`AGENTS.md`、`CHANGELOG.md`、`SERVER-LOG.md` 等）、点开头的文件和各语言的锁文件、工具配置 |
 | `non_english` / `non_english_total` | 文件名或目录名里有非英文字符的路径（最多 20 条）和总数，不含 `.claude/`、`.agents/`、`_bmad/`、`_bmad-output/` |
 | `output_loose` | 产出目录根下没归属任何专项的文件和目录（`backlog/`、`deferred-work.md`、`.memlog.md` 等约定的除外）：可以归进专项或归档 |
 | `archivable` | 可以归档的顶层专项：状态是 `done`，或工单全部关闭。BMad 的帮助建议移到 `_bmad-output/.archive/`；`active` 为 true 的是当前专项 |

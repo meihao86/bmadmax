@@ -1,5 +1,5 @@
-"""看板的测试环境部分：读 STAGING-LOG.md 和待提交队列，算出测试服务器上各服务当前部署的提交、还没交给定版的「上正式」、
-测试环境的待办和暂缓、最近的改动，以及频繁改动的设置、还没定版的日子、疑似测试环境事务的工单。"""
+"""看板的服务器部分：读 SERVER-LOG.md（还没改名的项目读旧名）和待提交队列，算出服务器上各服务当前部署的提交、
+还没交给定版的「升级注意」、服务器上的待办和暂缓、最近的改动，以及频繁改动的设置、还没定版的日子、疑似服务器事务的工单。"""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import envlog
 RECENT_EVENTS = 10  # 最近的改动最多列几条
 FREQUENT_DAYS = 30  # 「频繁改动」看最近几天
 FREQUENT_COUNT = 3  # 同一个设置在这段时间里改了几次算频繁
-# 工单标题只说调参数、开关，没提代码：可能是测试服务器上的操作，或者该记成「上正式」
+# 工单标题只说调参数、开关，没提代码：可能是服务器上的操作，或者该记成「升级注意」
 SETTING_RE = re.compile(r"(改成|改为|调到|调成|调整为|设为|设置为|打开|关闭|开启|开关|阈值|参数|配置项|\bset\b|\btoggle\b"
                         r"|\benable\b|\bdisable\b)", re.IGNORECASE)
 CODE_RE = re.compile(r"(代码|默认值|接口|页面|组件|函数|测试|重构|实现|\bcode\b|\bdefault\b|\bapi\b|\brefactor\b)",
@@ -38,7 +38,7 @@ def brief(r: dict, *keys: str) -> dict:
 
 
 def staging_summary(root: Path, boards: list, unreleased: dict, today: dt.date | None = None) -> dict:
-    """测试环境部分的扫描结果。"""
+    """服务器部分的扫描结果。"""
     today = today or dt.date.today()
     try:
         recs, pending, warns = envlog.load_all(root)
@@ -56,7 +56,7 @@ def staging_summary(root: Path, boards: list, unreleased: dict, today: dt.date |
 
     todos, promote = [], []
     for r in envlog.open_items(allrecs):
-        if r["type"] == "上正式":
+        if r["type"] == "升级注意":
             promote.append(brief(r, "object", "content", "reason") | {"corrected": r["id"] in corrected})
             continue
         item = brief(r, "content", "reason", "due", "source")
@@ -77,8 +77,8 @@ def staging_summary(root: Path, boards: list, unreleased: dict, today: dt.date |
                 for o, rs in groups.items() if len(rs) >= FREQUENT_COUNT]
 
     return {
-        # 工作区里没有 STAGING-LOG.md、但发布分支上已经有记录（停在旧的功能分支上）时也算有
-        "file": envlog.LOG_FILE if (root / envlog.LOG_FILE).is_file() or recs else None,
+        # 工作区里没有记录文件、但发布分支上已经有记录（停在旧的功能分支上）时也算有
+        "file": envlog.current_file(root) or (envlog.LOG_FILE if recs else None),
         "count": len(recs),
         "pending": len(pending),
         "services": services,
@@ -95,7 +95,7 @@ def staging_summary(root: Path, boards: list, unreleased: dict, today: dt.date |
 
 
 def suspect_tickets(boards: list, unreleased: dict) -> list[dict]:
-    """疑似测试环境事务的工单：只做提示，不改分类。"""
+    """疑似服务器事务的工单：只做提示，不改分类。"""
     out, seen = [], set()
     for b in boards:
         cols = b.get("columns", {}) if isinstance(b, dict) else {}

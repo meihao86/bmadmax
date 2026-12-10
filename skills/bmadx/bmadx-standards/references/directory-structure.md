@@ -18,7 +18,7 @@
 ├── docs/             给人看的长期文档（按主题分，见 readme.md）
 ├── scripts/          开发期脚本（如生成 api-map.md）
 ├── tests/            跨端的端到端测试（各端自己的测试放各自目录）
-├── README.md  AGENTS.md  CLAUDE.md  CHANGELOG.md  STAGING-LOG.md
+├── README.md  AGENTS.md  CLAUDE.md  CHANGELOG.md  SERVER-LOG.md
 └── _bmad/  _bmad-output/  .claude/  .agents/
 ```
 
@@ -37,7 +37,7 @@
 ├── docs/
 ├── scripts/
 ├── tests/
-├── README.md  AGENTS.md  CLAUDE.md  CHANGELOG.md  STAGING-LOG.md
+├── README.md  AGENTS.md  CLAUDE.md  CHANGELOG.md  SERVER-LOG.md
 └── _bmad/  _bmad-output/  .claude/  .agents/
 ```
 
@@ -51,7 +51,7 @@
 
 仓库根目录只允许出现：
 
-1. 上述骨架中的目录与约定文件（`README.md`、`AGENTS.md`、`CLAUDE.md`、`CHANGELOG.md`、`STAGING-LOG.md`、`LICENSE` 等）；
+1. 上述骨架中的目录与约定文件（`README.md`、`AGENTS.md`、`CLAUDE.md`、`CHANGELOG.md`、`SERVER-LOG.md`、`LICENSE` 等）；
 2. 语言、包管理与工具必需的配置文件及锁文件（如 `package.json`、`pnpm-lock.yaml`、`pyproject.toml`、`uv.lock`、`Makefile`、`.gitignore`、`.dockerignore`、`.env.example`）；
 3. BMad 及客户端工具目录（`_bmad/`、`_bmad-output/`、`.claude/`、`.agents/`）。
 
@@ -61,7 +61,7 @@
 
 - **一律使用英文名**：方便人机协作与 agent 按路径定位。
   - 普通目录和文件：小写字母加连字符，例如 `settings-reference.md`、`api-map.md`、`adr-001-session-store.md`。
-  - 根目录约定文件：全大写，例如 `README.md`、`AGENTS.md`、`CLAUDE.md`、`CHANGELOG.md`、`STAGING-LOG.md`。
+  - 根目录约定文件：全大写，例如 `README.md`、`AGENTS.md`、`CLAUDE.md`、`CHANGELOG.md`、`SERVER-LOG.md`。
 - **正文语言**：文档正文和说明写简体中文。
 - 已有的中文文件名可在后续整理时逐步改为英文，同时修正文档和配置中的引用。
 
@@ -92,7 +92,7 @@ docs/local/
 CLAUDE.local.md
 AGENTS.md
 CLAUDE.md
-STAGING-LOG.md
+SERVER-LOG.md
 kanban.md
 .env
 .env.*
