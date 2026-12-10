@@ -1,6 +1,6 @@
 ---
 name: bmadx-install
-description: 一键为当前项目装好 BMad：初始化 git、按 bmadx 核对过的固定版本（BMad v7.2.1）安装 core-tools 与 method 两组 skills，以及 bmadx-kanban 看板、bmadx-release 定版和 bmadx-standards 规范三个技能，按客户端指定实现子代理的模型（Claude Code 用 sonnet、Codex 用 terra、Antigravity 用 hydrogen，其他客户端沿用当前会话的模型）和 medium 思考程度，让构建和评审按用户全局规则里的「测试编写」限定测试范围（没有时用缺省口径），让 Sofia 和构建把测试服务器上的操作改记进测试环境记录 STAGING-LOG.md、正式环境的事交给运营者，写 plan 时对照 bmadx-standards，Sofia 细化工单时查五类高风险需求，写入中文术语、记录约定和推送、定版、线上测试规则，最后执行 bmad setup；从 0.3.x 升级时先把旧的线上记录 OPS.md 拆成测试环境记录和正式记录导出。用户输入 /bmadx-install 或说「bmadx-install」「一键装 bmad」时使用。
+description: 为当前项目安装或升级 bmadx 0.4.1：装好固定版本的 BMad v7.2.1 和 bmadx 的看板、定版、规范三个技能，写入项目级规则；从 0.3.x 升级时把 OPS.md 迁移成 STAGING-LOG.md。用户输入 /bmadx-install 或说「bmadx-install」「一键装 bmad」时使用。
 disable-model-invocation: true
 ---
 
